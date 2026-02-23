@@ -58,7 +58,7 @@ export async function sendNotification({ userId, title, message, type, data }: N
 /**
  * Send email notification via SMTP
  */
-async function sendEmail(to: string, subject: string, body: string) {
+export async function sendEmail(to: string, subject: string, body: string) {
     const smtpHost = process.env.SMTP_HOST;
     const smtpPort = parseInt(process.env.SMTP_PORT || "587");
     const smtpUser = process.env.SMTP_USER;
