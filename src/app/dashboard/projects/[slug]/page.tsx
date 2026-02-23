@@ -1,0 +1,789 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+    Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import {
+    Select, SelectContent, SelectItem, SelectTrigger, SelectValue
+} from "@/components/ui/select";
+import {
+    Plus, Trash2, MessageSquare, Calendar, ArrowLeft,
+    Users, Loader2, GripVertical, Star,
+    CheckSquare, Square, X
+} from "lucide-react";
+import { toast } from "sonner";
+import Link from "next/link";
+import { RichTextEditor, RichTextDisplay } from "@/components/ui/rich-text-editor";
+import { CommentSection } from "@/components/comments";
+import { Separator } from "@/components/ui/separator";
+
+// ---- Types ----
+interface Member {
+    id: string;
+    role: string;
+    user: { id: string; name: string; email: string; avatar: string | null };
+}
+
+interface ChecklistItemType {
+    id: string;
+    text: string;
+    checked: boolean;
+    position: number;
+}
+
+interface TaskType {
+    id: string;
+    title: string;
+    description: string | null;
+    columnId: string;
+    position: number;
+    priority: string;
+    status: string;
+    dueDate: string | null;
+    isDone: boolean;
+    assignedTo: string | null;
+    assignee: { id: string; name: string; email: string; avatar: string | null } | null;
+    _count: { comments: number; checklistItems: number };
+    checklistItems: ChecklistItemType[];
+}
+
+interface ColumnType {
+    id: string;
+    name: string;
+    position: number;
+    tasks: TaskType[];
+}
+
+interface ProjectType {
+    id: string;
+    name: string;
+    description: string | null;
+    slug: string;
+    ownerId: string;
+    status: string;
+    columns: ColumnType[];
+    members: Member[];
+    owner: { id: string; name: string; email: string };
+    category: { id: string; name: string; color: string } | null;
+    startDate: string | null;
+    dueDate: string | null;
+}
+
+// Column name -> default task status mapping
+const COLUMN_STATUS_MAP: Record<string, string> = {
+    "To Do": "todo",
+    "In Progress": "in_progress",
+    "Review": "review",
+    "Done": "done",
+};
+
+const TASK_STATUSES = [
+    { value: "todo", label: "📋 To Do" },
+    { value: "in_progress", label: "🔄 In Progress" },
+    { value: "review", label: "👀 Review" },
+    { value: "done", label: "✅ Done" },
+];
+
+const priorityColors: Record<string, string> = {
+    low: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+    medium: "bg-amber-500/10 text-amber-400 border-amber-500/20",
+    high: "bg-red-500/10 text-red-400 border-red-500/20",
+};
+
+const statusColors: Record<string, string> = {
+    todo: "bg-slate-500/10 text-slate-400 border-slate-500/20",
+    in_progress: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+    review: "bg-purple-500/10 text-purple-400 border-purple-500/20",
+    done: "bg-green-500/10 text-green-400 border-green-500/20",
+};
+
+export default function ProjectPage() {
+    const params = useParams();
+    const router = useRouter();
+    const { data: session } = useSession();
+    const [project, setProject] = useState<ProjectType | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+    const [memberDialogOpen, setMemberDialogOpen] = useState(false);
+    const [editingTask, setEditingTask] = useState<TaskType | null>(null);
+    const [selectedColumnId, setSelectedColumnId] = useState("");
+    const [starred, setStarred] = useState(false);
+
+    // Task form
+    const [taskTitle, setTaskTitle] = useState("");
+    const [taskDesc, setTaskDesc] = useState("");
+    const [taskPriority, setTaskPriority] = useState("medium");
+    const [taskStatus, setTaskStatus] = useState("todo");
+    const [taskDueDate, setTaskDueDate] = useState("");
+    const [taskAssignee, setTaskAssignee] = useState("unassigned");
+    const [saving, setSaving] = useState(false);
+
+    // Checklist
+    const [checklistItems, setChecklistItems] = useState<ChecklistItemType[]>([]);
+    const [newChecklistText, setNewChecklistText] = useState("");
+
+    // Member form
+    const [memberEmail, setMemberEmail] = useState("");
+    const [addingMember, setAddingMember] = useState(false);
+
+    const fetchProject = useCallback(async () => {
+        try {
+            const res = await fetch(`/api/projects/${params.slug}`);
+            if (!res.ok) { router.push("/dashboard"); return; }
+            const data = await res.json();
+            setProject(data);
+        } catch {
+            router.push("/dashboard");
+        } finally {
+            setLoading(false);
+        }
+    }, [params.slug, router]);
+
+    useEffect(() => { fetchProject(); }, [fetchProject]);
+
+    useEffect(() => {
+        if (!project) return;
+        fetch("/api/bookmarks").then(r => r.json()).then(data => {
+            if (Array.isArray(data)) {
+                setStarred(data.some((b: { project: { id: string } }) => b.project.id === project.id));
+            }
+        });
+    }, [project]);
+
+    const toggleFavorite = async () => {
+        if (!project) return;
+        const res = await fetch("/api/bookmarks", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ projectId: project.id }),
+        });
+        const data = await res.json();
+        setStarred(data.bookmarked);
+        toast.success(data.bookmarked ? "Added to favorites!" : "Removed from favorites");
+    };
+
+    const openNewTask = (columnId: string) => {
+        const column = project?.columns.find(c => c.id === columnId);
+        const defaultStatus = column ? (COLUMN_STATUS_MAP[column.name] || "todo") : "todo";
+
+        setEditingTask(null);
+        setSelectedColumnId(columnId);
+        setTaskTitle("");
+        setTaskDesc("");
+        setTaskPriority("medium");
+        setTaskStatus(defaultStatus);
+        setTaskDueDate("");
+        setTaskAssignee("unassigned");
+        setChecklistItems([]);
+        setNewChecklistText("");
+        setTaskDialogOpen(true);
+    };
+
+    const openEditTask = (task: TaskType) => {
+        setEditingTask(task);
+        setSelectedColumnId(task.columnId);
+        setTaskTitle(task.title);
+        setTaskDesc(task.description || "");
+        setTaskPriority(task.priority);
+        setTaskStatus(task.status);
+        setTaskDueDate(task.dueDate ? task.dueDate.split("T")[0] : "");
+        setTaskAssignee(task.assignedTo || "unassigned");
+        setChecklistItems(task.checklistItems || []);
+        setNewChecklistText("");
+        setTaskDialogOpen(true);
+    };
+
+    const handleSaveTask = async () => {
+        if (!taskTitle.trim()) return;
+        setSaving(true);
+
+        try {
+            if (editingTask) {
+                const res = await fetch("/api/tasks", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        id: editingTask.id,
+                        title: taskTitle,
+                        description: taskDesc,
+                        priority: taskPriority,
+                        status: taskStatus,
+                        dueDate: taskDueDate || null,
+                        assignedTo: taskAssignee === "unassigned" ? null : taskAssignee || null,
+                    }),
+                });
+                if (!res.ok) throw new Error();
+                toast.success("Task updated");
+            } else {
+                const res = await fetch("/api/tasks", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        title: taskTitle,
+                        description: taskDesc,
+                        columnId: selectedColumnId,
+                        priority: taskPriority,
+                        status: taskStatus,
+                        dueDate: taskDueDate || null,
+                        assignedTo: taskAssignee === "unassigned" ? null : taskAssignee || null,
+                    }),
+                });
+                if (!res.ok) throw new Error();
+                const newTask = await res.json();
+
+                // Add checklist items if any
+                for (const item of checklistItems) {
+                    if (!item.id.startsWith("temp-")) continue;
+                    await fetch("/api/checklist", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ taskId: newTask.id, text: item.text }),
+                    });
+                }
+                toast.success("Task created");
+            }
+            setTaskDialogOpen(false);
+            fetchProject();
+        } catch {
+            toast.error("Failed to save task");
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDeleteTask = async (taskId: string) => {
+        try {
+            await fetch(`/api/tasks?id=${taskId}`, { method: "DELETE" });
+            toast.success("Task deleted");
+            fetchProject();
+        } catch {
+            toast.error("Failed to delete task");
+        }
+    };
+
+    const handleToggleDone = async (task: TaskType) => {
+        try {
+            await fetch("/api/tasks", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: task.id, isDone: !task.isDone }),
+            });
+            fetchProject();
+        } catch {
+            toast.error("Failed to update task");
+        }
+    };
+
+    // ---- Checklist handlers ----
+    const addChecklistItem = async () => {
+        if (!newChecklistText.trim()) return;
+        if (editingTask) {
+            // Save directly to DB
+            const res = await fetch("/api/checklist", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ taskId: editingTask.id, text: newChecklistText }),
+            });
+            if (res.ok) {
+                const item = await res.json();
+                setChecklistItems([...checklistItems, item]);
+            }
+        } else {
+            // Temp items for new task
+            setChecklistItems([...checklistItems, {
+                id: `temp-${Date.now()}`,
+                text: newChecklistText.trim(),
+                checked: false,
+                position: checklistItems.length,
+            }]);
+        }
+        setNewChecklistText("");
+    };
+
+    const toggleChecklistItem = async (item: ChecklistItemType) => {
+        if (item.id.startsWith("temp-")) {
+            setChecklistItems(checklistItems.map(i =>
+                i.id === item.id ? { ...i, checked: !i.checked } : i
+            ));
+            return;
+        }
+        await fetch("/api/checklist", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: item.id, checked: !item.checked }),
+        });
+        setChecklistItems(checklistItems.map(i =>
+            i.id === item.id ? { ...i, checked: !i.checked } : i
+        ));
+    };
+
+    const deleteChecklistItem = async (item: ChecklistItemType) => {
+        if (!item.id.startsWith("temp-")) {
+            await fetch(`/api/checklist?id=${item.id}`, { method: "DELETE" });
+        }
+        setChecklistItems(checklistItems.filter(i => i.id !== item.id));
+    };
+
+    // ---- Member handlers ----
+    const handleAddMember = async () => {
+        if (!memberEmail.trim()) return;
+        setAddingMember(true);
+        try {
+            const res = await fetch(`/api/projects/${params.slug}/members`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: memberEmail }),
+            });
+            const data = await res.json();
+            if (!res.ok) { toast.error(data.error); return; }
+            toast.success("Member added!");
+            setMemberEmail("");
+            fetchProject();
+        } catch {
+            toast.error("Failed to add member");
+        } finally {
+            setAddingMember(false);
+        }
+    };
+
+    const handleRemoveMember = async (userId: string) => {
+        try {
+            await fetch(`/api/projects/${params.slug}/members?userId=${userId}`, { method: "DELETE" });
+            toast.success("Member removed");
+            fetchProject();
+        } catch {
+            toast.error("Failed to remove member");
+        }
+    };
+
+    // ---- Drag and Drop ----
+    const onDragEnd = async (result: DropResult) => {
+        if (!result.destination || !project) return;
+
+        const { source, destination } = result;
+        const newColumns = [...project.columns];
+
+        const srcCol = newColumns.find(c => c.id === source.droppableId);
+        const dstCol = newColumns.find(c => c.id === destination.droppableId);
+        if (!srcCol || !dstCol) return;
+
+        const [movedTask] = srcCol.tasks.splice(source.index, 1);
+        movedTask.columnId = destination.droppableId;
+
+        // Auto-update status based on destination column
+        const newStatus = COLUMN_STATUS_MAP[dstCol.name];
+        if (newStatus) movedTask.status = newStatus;
+
+        dstCol.tasks.splice(destination.index, 0, movedTask);
+
+        dstCol.tasks.forEach((t, i) => { t.position = i; });
+        if (srcCol.id !== dstCol.id) {
+            srcCol.tasks.forEach((t, i) => { t.position = i; });
+        }
+
+        setProject({ ...project, columns: newColumns });
+
+        try {
+            await fetch("/api/tasks", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    id: movedTask.id,
+                    columnId: destination.droppableId,
+                    position: destination.index,
+                    ...(newStatus && { status: newStatus }),
+                }),
+            });
+        } catch {
+            fetchProject();
+        }
+    };
+
+    // ---- Loading ----
+    if (loading) {
+        return (
+            <div className="flex items-center justify-center h-[60vh]">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+            </div>
+        );
+    }
+
+    if (!project) return null;
+    const isOwner = project.ownerId === session?.user?.id;
+
+    // ---- Render ----
+    return (
+        <div className="space-y-4">
+            {/* Header */}
+            <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                    <Button variant="ghost" size="icon" asChild>
+                        <Link href="/dashboard"><ArrowLeft className="h-4 w-4" /></Link>
+                    </Button>
+                    <div>
+                        <div className="flex items-center gap-2">
+                            <h1 className="text-xl font-bold">{project.name}</h1>
+                            {project.category && (
+                                <Badge variant="outline" className="text-xs" style={{
+                                    borderColor: project.category.color + "40",
+                                    color: project.category.color
+                                }}>
+                                    {project.category.name}
+                                </Badge>
+                            )}
+                        </div>
+                        {project.description && (
+                            <RichTextDisplay content={project.description} className="text-sm text-muted-foreground mt-1 [&>p]:m-0" />
+                        )}
+                    </div>
+                </div>
+                <div className="flex items-center gap-2">
+                    <Button variant="ghost" size="icon" onClick={toggleFavorite} title={starred ? "Remove from favorites" : "Add to favorites"}>
+                        <Star className={`h-4 w-4 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setMemberDialogOpen(true)}>
+                        <Users className="h-4 w-4 mr-1" /> Team ({project.members.length})
+                    </Button>
+                </div>
+            </div>
+
+            {/* Kanban Board */}
+            <DragDropContext onDragEnd={onDragEnd}>
+                <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: "calc(100vh - 200px)" }}>
+                    {project.columns.map((column) => (
+                        <div key={column.id} className="flex-shrink-0 w-[320px]">
+                            <div className="bg-card/30 rounded-xl border border-border/50 h-full flex flex-col">
+                                <div className="p-3 flex items-center justify-between border-b border-border/30">
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="font-semibold text-sm">{column.name}</h3>
+                                        <span className="text-xs text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">
+                                            {column.tasks.length}
+                                        </span>
+                                    </div>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openNewTask(column.id)}>
+                                        <Plus className="h-3.5 w-3.5" />
+                                    </Button>
+                                </div>
+
+                                <Droppable droppableId={column.id}>
+                                    {(provided, snapshot) => (
+                                        <div
+                                            ref={provided.innerRef}
+                                            {...provided.droppableProps}
+                                            className={`flex-1 p-2 space-y-2 overflow-y-auto transition-colors ${snapshot.isDraggingOver ? "bg-primary/5" : ""}`}
+                                        >
+                                            {column.tasks.map((task, index) => (
+                                                <Draggable key={task.id} draggableId={task.id} index={index}>
+                                                    {(provided, snapshot) => (
+                                                        <div
+                                                            ref={provided.innerRef}
+                                                            {...provided.draggableProps}
+                                                            className={`group rounded-lg border border-border/50 bg-card/80 p-3 cursor-pointer hover:border-primary/30 transition-all ${snapshot.isDragging ? "shadow-lg shadow-primary/10 rotate-1" : ""
+                                                                } ${task.isDone ? "opacity-60" : ""}`}
+                                                            onClick={() => openEditTask(task)}
+                                                        >
+                                                            <div className="flex items-start gap-2">
+                                                                <div {...provided.dragHandleProps} className="mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                    <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
+                                                                </div>
+                                                                <div className="flex-1 min-w-0">
+                                                                    <p className={`text-sm font-medium ${task.isDone ? "line-through" : ""}`}>
+                                                                        {task.title}
+                                                                    </p>
+                                                                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                                                                        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>
+                                                                            {task.priority}
+                                                                        </Badge>
+                                                                        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusColors[task.status] || ""}`}>
+                                                                            {task.status.replace("_", " ")}
+                                                                        </Badge>
+                                                                        {task.dueDate && (
+                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                <Calendar className="h-2.5 w-2.5" />
+                                                                                {new Date(task.dueDate).toLocaleDateString()}
+                                                                            </span>
+                                                                        )}
+                                                                        {task._count.comments > 0 && (
+                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                <MessageSquare className="h-2.5 w-2.5" /> {task._count.comments}
+                                                                            </span>
+                                                                        )}
+                                                                        {task._count.checklistItems > 0 && (
+                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                <CheckSquare className="h-2.5 w-2.5" />
+                                                                                {task.checklistItems.filter(i => i.checked).length}/{task._count.checklistItems}
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                </div>
+                                                                {task.assignee && (
+                                                                    <Avatar className="h-6 w-6 flex-shrink-0">
+                                                                        <AvatarFallback className="text-[10px] bg-primary/20 text-primary">
+                                                                            {task.assignee.name.split(" ").map(n => n[0]).join("")}
+                                                                        </AvatarFallback>
+                                                                    </Avatar>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </Draggable>
+                                            ))}
+                                            {provided.placeholder}
+                                        </div>
+                                    )}
+                                </Droppable>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </DragDropContext>
+
+            {/* ---- Task Dialog ---- */}
+            <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+                <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>{editingTask ? "Edit Task" : "New Task"}</DialogTitle>
+                        <DialogDescription>
+                            {editingTask ? "Update the task details" : "Add a task to the column"}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                        {/* Title */}
+                        <div className="space-y-2">
+                            <Label>Title *</Label>
+                            <Input
+                                placeholder="Task title"
+                                value={taskTitle}
+                                onChange={(e) => setTaskTitle(e.target.value)}
+                                className="bg-background/50"
+                            />
+                        </div>
+
+                        {/* Status & Priority */}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label>Status</Label>
+                                <Select value={taskStatus} onValueChange={setTaskStatus}>
+                                    <SelectTrigger className="bg-background/50">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {TASK_STATUSES.map((s) => (
+                                            <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Priority</Label>
+                                <Select value={taskPriority} onValueChange={setTaskPriority}>
+                                    <SelectTrigger className="bg-background/50">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="low">🟢 Low</SelectItem>
+                                        <SelectItem value="medium">🟡 Medium</SelectItem>
+                                        <SelectItem value="high">🔴 High</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        {/* Due Date & Assignee */}
+                        <div className="grid grid-cols-2 gap-4">
+                            <div className="space-y-2">
+                                <Label>Due Date</Label>
+                                <Input
+                                    type="date"
+                                    value={taskDueDate}
+                                    onChange={(e) => setTaskDueDate(e.target.value)}
+                                    className="bg-background/50"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label>Assign To</Label>
+                                <Select value={taskAssignee} onValueChange={setTaskAssignee}>
+                                    <SelectTrigger className="bg-background/50">
+                                        <SelectValue placeholder="Unassigned" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="unassigned">Unassigned</SelectItem>
+                                        {project?.members.map((m) => (
+                                            <SelectItem key={m.user.id} value={m.user.id}>
+                                                {m.user.name} ({m.user.email})
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </div>
+
+                        {/* Description - Rich Text */}
+                        <div className="space-y-2">
+                            <Label>Description</Label>
+                            <RichTextEditor
+                                content={taskDesc}
+                                onChange={setTaskDesc}
+                                placeholder="Add details, notes, links..."
+                            />
+                        </div>
+
+                        {/* Checklist */}
+                        <div className="space-y-2">
+                            <Label className="flex items-center gap-2">
+                                <CheckSquare className="h-4 w-4" /> Checklist
+                                {checklistItems.length > 0 && (
+                                    <span className="text-xs text-muted-foreground">
+                                        ({checklistItems.filter(i => i.checked).length}/{checklistItems.length})
+                                    </span>
+                                )}
+                            </Label>
+
+                            {/* Checklist progress bar */}
+                            {checklistItems.length > 0 && (
+                                <div className="w-full bg-muted rounded-full h-1.5">
+                                    <div
+                                        className="bg-primary h-1.5 rounded-full transition-all"
+                                        style={{
+                                            width: `${(checklistItems.filter(i => i.checked).length / checklistItems.length) * 100}%`
+                                        }}
+                                    />
+                                </div>
+                            )}
+
+                            {/* Checklist items */}
+                            <div className="space-y-1">
+                                {checklistItems.map((item) => (
+                                    <div key={item.id} className="flex items-center gap-2 group py-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleChecklistItem(item)}
+                                            className="flex-shrink-0"
+                                        >
+                                            {item.checked ? (
+                                                <CheckSquare className="h-4 w-4 text-primary" />
+                                            ) : (
+                                                <Square className="h-4 w-4 text-muted-foreground" />
+                                            )}
+                                        </button>
+                                        <span className={`flex-1 text-sm ${item.checked ? "line-through text-muted-foreground" : ""}`}>
+                                            {item.text}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => deleteChecklistItem(item)}
+                                            className="opacity-0 group-hover:opacity-100 transition-opacity"
+                                        >
+                                            <X className="h-3.5 w-3.5 text-muted-foreground hover:text-destructive" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Add checklist item */}
+                            <div className="flex gap-2">
+                                <Input
+                                    placeholder="Add checklist item..."
+                                    value={newChecklistText}
+                                    onChange={(e) => setNewChecklistText(e.target.value)}
+                                    onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addChecklistItem())}
+                                    className="bg-background/50 text-sm h-8"
+                                />
+                                <Button type="button" size="sm" variant="outline" onClick={addChecklistItem} className="h-8 px-3">
+                                    <Plus className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        </div>
+
+                        {/* Comments - only for existing tasks */}
+                        {editingTask && (
+                            <>
+                                <Separator />
+                                <CommentSection
+                                    taskId={editingTask.id}
+                                    members={project?.members || []}
+                                />
+                            </>
+                        )}
+                    </div>
+
+                    <DialogFooter className="gap-2">
+                        {editingTask && (
+                            <div className="flex gap-2 mr-auto">
+                                <Button variant="outline" size="sm" onClick={() => { handleToggleDone(editingTask); setTaskDialogOpen(false); }}>
+                                    {editingTask.isDone ? "Reopen" : "✓ Done"}
+                                </Button>
+                                <Button variant="destructive" size="sm" onClick={() => { handleDeleteTask(editingTask.id); setTaskDialogOpen(false); }}>
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                        )}
+                        <Button variant="outline" onClick={() => setTaskDialogOpen(false)}>Cancel</Button>
+                        <Button onClick={handleSaveTask} disabled={saving || !taskTitle.trim()}>
+                            {saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}
+                            {editingTask ? "Update" : "Create"}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* ---- Team Dialog ---- */}
+            <Dialog open={memberDialogOpen} onOpenChange={setMemberDialogOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Team Members</DialogTitle>
+                        <DialogDescription>Manage your project team</DialogDescription>
+                    </DialogHeader>
+                    {isOwner && (
+                        <div className="flex gap-2">
+                            <Input
+                                placeholder="Enter email address"
+                                value={memberEmail}
+                                onChange={(e) => setMemberEmail(e.target.value)}
+                                className="bg-background/50"
+                                onKeyDown={(e) => e.key === "Enter" && handleAddMember()}
+                            />
+                            <Button onClick={handleAddMember} disabled={addingMember} size="sm">
+                                {addingMember ? <Loader2 className="h-4 w-4 animate-spin" /> : "Invite"}
+                            </Button>
+                        </div>
+                    )}
+                    <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                        {project?.members.map((member) => (
+                            <div key={member.id} className="flex items-center justify-between py-2 px-3 rounded-lg bg-background/30">
+                                <div className="flex items-center gap-3">
+                                    <Avatar className="h-8 w-8">
+                                        <AvatarFallback className="bg-primary/20 text-primary text-xs">
+                                            {member.user.name.split(" ").map(n => n[0]).join("")}
+                                        </AvatarFallback>
+                                    </Avatar>
+                                    <div>
+                                        <p className="text-sm font-medium">{member.user.name}</p>
+                                        <p className="text-xs text-muted-foreground">{member.user.email}</p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <Badge variant="outline" className="text-xs capitalize">{member.role}</Badge>
+                                    {isOwner && member.role !== "owner" && (
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleRemoveMember(member.user.id)}>
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </Button>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}
