@@ -18,6 +18,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         },
         include: {
             category: { select: { id: true, name: true, color: true } },
+            labels: { orderBy: { name: "asc" } },
             columns: {
                 orderBy: { position: "asc" },
                 include: {
@@ -25,8 +26,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
                         orderBy: { position: "asc" },
                         include: {
                             assignee: { select: { id: true, name: true, email: true, avatar: true } },
-                            _count: { select: { comments: true, checklistItems: true } },
+                            _count: { select: { comments: true, checklistItems: true, attachments: true } },
                             checklistItems: { orderBy: { position: "asc" } },
+                            labels: { include: { label: true } },
+                            attachments: { orderBy: { createdAt: "desc" } },
+                            dependsOn: { include: { dependsOn: { select: { id: true, title: true, isDone: true, status: true } } } },
+                            blockedBy: { include: { task: { select: { id: true, title: true, isDone: true, status: true } } } },
                         },
                     },
                 },

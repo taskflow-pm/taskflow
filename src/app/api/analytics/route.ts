@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 
 export async function GET(req: Request) {
     const session = await auth();
@@ -10,14 +11,11 @@ export async function GET(req: Request) {
     const projectId = searchParams.get("projectId");
     const userId = session.user.id;
 
-    // Base filter: user's projects
-    const projectFilter = projectId
-        ? { id: projectId }
-        : { OR: [{ ownerId: userId }, { members: { some: { userId } } }] as const };
-
     // Get all tasks in user's projects
     const projects = await prisma.project.findMany({
-        where: projectFilter,
+        where: projectId
+            ? { id: projectId }
+            : { OR: [{ ownerId: userId }, { members: { some: { userId } } }] },
         include: {
             columns: {
                 include: {

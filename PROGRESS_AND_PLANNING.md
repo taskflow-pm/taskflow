@@ -26,20 +26,15 @@ We are currently rolling out 6 "High Impact" features. The database schema has b
 3.  📅 **Calendar View**
     *   *Status:* **Complete**. Frontend page (`/dashboard/calendar`) showing project deadlines and task due dates mapped to a monthly grid is built and added to the sidebar.
 4.  📎 **File Attachments**
-    *   *Status:* Backend API (`/api/attachments`) built (local file storage). **Frontend needed.**
+    *   *Status:* **Complete**. Backend API and Task Dialog UI for uploading and managing files.
 5.  🏷️ **Task Labels/Tags**
-    *   *Status:* Backend API (`/api/labels`) built. **Frontend needed.**
+    *   *Status:* **Complete**. Backend API and UI for creating project labels and attaching them to tasks.
 6.  🔄 **Task Dependencies** ("Blocked by" / "Blocks")
-    *   *Status:* Backend API (`/api/dependencies`) built. **Frontend needed.**
+    *   *Status:* **Complete**. Backend API and UI for selecting blockers from available tasks inside a project.
 
 ## 🎯 Next Steps / Pending Work
 
-### 1. Finish High-Impact UI Wiring
-*   **Labels UI:** Add a label manager to the Project settings/board, and a way to apply labels inside the Task Dialog. Update task cards to display labels.
-*   **Attachments UI:** Add a file upload dropzone in the Task Dialog. Render a list of attached files with icons and download links.
-*   **Dependencies UI:** Add a section in the Task Dialog to link tasks together (e.g., "This task is blocked by..."). Search and select existing tasks in the project to link them.
-
-### 2. Move to Medium Impact (Quality of Life) Features
+### 1. Move to Medium Impact (Quality of Life) Features
 Once the High Impact features are polished, we can move down your priority list:
 *   📋 **Task Templates:** Save and reuse common task structures.
 *   ⏱️ **Time Tracking:** Start/stop timers, log hours.

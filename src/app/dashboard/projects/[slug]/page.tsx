@@ -25,6 +25,7 @@ import Link from "next/link";
 import { RichTextEditor, RichTextDisplay } from "@/components/ui/rich-text-editor";
 import { CommentSection } from "@/components/comments";
 import { Separator } from "@/components/ui/separator";
+import { TaskLabels, TaskAttachments, TaskDependencies } from "@/components/task-extras";
 
 // ---- Types ----
 interface Member {
@@ -40,6 +41,36 @@ interface ChecklistItemType {
     position: number;
 }
 
+interface LabelType {
+    id: string;
+    name: string;
+    color: string;
+}
+
+interface AttachmentType {
+    id: string;
+    filename: string;
+    url: string;
+    size: number;
+    mimeType: string;
+    uploadedBy: string | null;
+    createdAt: string;
+}
+
+interface TaskDependencyType {
+    id: string;
+    dependsOnId: string;
+    type: string;
+    dependsOn: { id: string; title: string; isDone: boolean; status: string };
+}
+
+interface BlockedByType {
+    id: string;
+    taskId: string;
+    type: string;
+    task: { id: string; title: string; isDone: boolean; status: string };
+}
+
 interface TaskType {
     id: string;
     title: string;
@@ -52,8 +83,12 @@ interface TaskType {
     isDone: boolean;
     assignedTo: string | null;
     assignee: { id: string; name: string; email: string; avatar: string | null } | null;
-    _count: { comments: number; checklistItems: number };
+    _count: { comments: number; checklistItems: number; attachments: number };
     checklistItems: ChecklistItemType[];
+    labels: { label: LabelType }[];
+    attachments: AttachmentType[];
+    dependsOn: TaskDependencyType[];
+    blockedBy: BlockedByType[];
 }
 
 interface ColumnType {
@@ -74,6 +109,7 @@ interface ProjectType {
     members: Member[];
     owner: { id: string; name: string; email: string };
     category: { id: string; name: string; color: string } | null;
+    labels: LabelType[];
     startDate: string | null;
     dueDate: string | null;
 }
@@ -500,6 +536,11 @@ export default function ProjectPage() {
                                                                         {task.title}
                                                                     </p>
                                                                     <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                                                                        {task.labels?.map(l => (
+                                                                            <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0 leading-tight" style={{ backgroundColor: `${l.label.color}15`, borderColor: `${l.label.color}30`, color: l.label.color }}>
+                                                                                {l.label.name}
+                                                                            </Badge>
+                                                                        ))}
                                                                         <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>
                                                                             {task.priority}
                                                                         </Badge>
@@ -515,6 +556,12 @@ export default function ProjectPage() {
                                                                         {task._count.comments > 0 && (
                                                                             <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
                                                                                 <MessageSquare className="h-2.5 w-2.5" /> {task._count.comments}
+                                                                            </span>
+                                                                        )}
+                                                                        {task._count.attachments > 0 && (
+                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5" title="Attachments">
+                                                                                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-paperclip"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                                                                                {task._count.attachments}
                                                                             </span>
                                                                         )}
                                                                         {task._count.checklistItems > 0 && (
@@ -704,6 +751,18 @@ export default function ProjectPage() {
                             </div>
                         </div>
 
+                        {/* EXTRAS: Labels, Attachments, Dependencies */}
+                        {editingTask && (
+                            <>
+                                <Separator className="my-4" />
+                                <div className="space-y-6">
+                                    <TaskLabels taskId={editingTask.id} projectId={project.id} initialLabels={editingTask.labels || []} />
+                                    <TaskDependencies taskId={editingTask.id} projectId={project.id} initialDependencies={editingTask.dependsOn || []} tasks={project.columns.flatMap(c => c.tasks)} />
+                                    <TaskAttachments taskId={editingTask.id} initialAttachments={editingTask.attachments || []} />
+                                </div>
+                            </>
+                        )}
+
                         {/* Comments - only for existing tasks */}
                         {editingTask && (
                             <>
@@ -784,6 +843,6 @@ export default function ProjectPage() {
                     </div>
                 </DialogContent>
             </Dialog>
-        </div>
+        </div >
     );
 }
