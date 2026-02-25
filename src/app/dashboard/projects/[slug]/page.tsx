@@ -18,7 +18,7 @@ import {
 import {
     Plus, Trash2, MessageSquare, Calendar, ArrowLeft,
     Users, Loader2, GripVertical, Star,
-    CheckSquare, Square, X
+    CheckSquare, Square, X, Pin, Columns3, List, Table2
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -26,6 +26,7 @@ import { RichTextEditor, RichTextDisplay } from "@/components/ui/rich-text-edito
 import { CommentSection } from "@/components/comments";
 import { Separator } from "@/components/ui/separator";
 import { TaskLabels, TaskAttachments, TaskDependencies } from "@/components/task-extras";
+import { TimeTracker } from "@/components/time-tracker";
 
 // ---- Types ----
 interface Member {
@@ -81,6 +82,7 @@ interface TaskType {
     status: string;
     dueDate: string | null;
     isDone: boolean;
+    isPinned: boolean;
     assignedTo: string | null;
     assignee: { id: string; name: string; email: string; avatar: string | null } | null;
     _count: { comments: number; checklistItems: number; attachments: number };
@@ -153,6 +155,7 @@ export default function ProjectPage() {
     const [editingTask, setEditingTask] = useState<TaskType | null>(null);
     const [selectedColumnId, setSelectedColumnId] = useState("");
     const [starred, setStarred] = useState(false);
+    const [boardView, setBoardView] = useState<"kanban" | "list" | "table">("kanban");
 
     // Task form
     const [taskTitle, setTaskTitle] = useState("");
@@ -444,6 +447,19 @@ export default function ProjectPage() {
         }
     };
 
+    // ---- Pin toggle ----
+    const togglePin = async (task: TaskType) => {
+        try {
+            await fetch("/api/tasks", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: task.id, isPinned: !task.isPinned }),
+            });
+            fetchProject();
+            toast.success(task.isPinned ? "Unpinned" : "Pinned to top");
+        } catch { toast.error("Failed to toggle pin"); }
+    };
+
     // ---- Loading ----
     if (loading) {
         return (
@@ -483,6 +499,18 @@ export default function ProjectPage() {
                     </div>
                 </div>
                 <div className="flex items-center gap-2">
+                    {/* Board View Toggle */}
+                    <div className="flex items-center border border-border/50 rounded-lg overflow-hidden">
+                        <Button variant={boardView === "kanban" ? "default" : "ghost"} size="sm" className="rounded-none h-8 px-2.5" onClick={() => setBoardView("kanban")} title="Kanban">
+                            <Columns3 className="h-4 w-4" />
+                        </Button>
+                        <Button variant={boardView === "list" ? "default" : "ghost"} size="sm" className="rounded-none h-8 px-2.5" onClick={() => setBoardView("list")} title="List">
+                            <List className="h-4 w-4" />
+                        </Button>
+                        <Button variant={boardView === "table" ? "default" : "ghost"} size="sm" className="rounded-none h-8 px-2.5" onClick={() => setBoardView("table")} title="Table">
+                            <Table2 className="h-4 w-4" />
+                        </Button>
+                    </div>
                     <Button variant="ghost" size="icon" onClick={toggleFavorite} title={starred ? "Remove from favorites" : "Add to favorites"}>
                         <Star className={`h-4 w-4 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
                     </Button>
@@ -493,106 +521,190 @@ export default function ProjectPage() {
             </div>
 
             {/* Kanban Board */}
-            <DragDropContext onDragEnd={onDragEnd}>
-                <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: "calc(100vh - 200px)" }}>
-                    {project.columns.map((column) => (
-                        <div key={column.id} className="flex-shrink-0 w-[320px]">
-                            <div className="bg-card/30 rounded-xl border border-border/50 h-full flex flex-col">
-                                <div className="p-3 flex items-center justify-between border-b border-border/30">
-                                    <div className="flex items-center gap-2">
-                                        <h3 className="font-semibold text-sm">{column.name}</h3>
-                                        <span className="text-xs text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">
-                                            {column.tasks.length}
-                                        </span>
-                                    </div>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openNewTask(column.id)}>
-                                        <Plus className="h-3.5 w-3.5" />
-                                    </Button>
-                                </div>
-
-                                <Droppable droppableId={column.id}>
-                                    {(provided, snapshot) => (
-                                        <div
-                                            ref={provided.innerRef}
-                                            {...provided.droppableProps}
-                                            className={`flex-1 p-2 space-y-2 overflow-y-auto transition-colors ${snapshot.isDraggingOver ? "bg-primary/5" : ""}`}
-                                        >
-                                            {column.tasks.map((task, index) => (
-                                                <Draggable key={task.id} draggableId={task.id} index={index}>
-                                                    {(provided, snapshot) => (
-                                                        <div
-                                                            ref={provided.innerRef}
-                                                            {...provided.draggableProps}
-                                                            className={`group rounded-lg border border-border/50 bg-card/80 p-3 cursor-pointer hover:border-primary/30 transition-all ${snapshot.isDragging ? "shadow-lg shadow-primary/10 rotate-1" : ""
-                                                                } ${task.isDone ? "opacity-60" : ""}`}
-                                                            onClick={() => openEditTask(task)}
-                                                        >
-                                                            <div className="flex items-start gap-2">
-                                                                <div {...provided.dragHandleProps} className="mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                                                                    <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
-                                                                </div>
-                                                                <div className="flex-1 min-w-0">
-                                                                    <p className={`text-sm font-medium ${task.isDone ? "line-through" : ""}`}>
-                                                                        {task.title}
-                                                                    </p>
-                                                                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
-                                                                        {task.labels?.map(l => (
-                                                                            <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0 leading-tight" style={{ backgroundColor: `${l.label.color}15`, borderColor: `${l.label.color}30`, color: l.label.color }}>
-                                                                                {l.label.name}
-                                                                            </Badge>
-                                                                        ))}
-                                                                        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>
-                                                                            {task.priority}
-                                                                        </Badge>
-                                                                        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusColors[task.status] || ""}`}>
-                                                                            {task.status.replace("_", " ")}
-                                                                        </Badge>
-                                                                        {task.dueDate && (
-                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                                                                                <Calendar className="h-2.5 w-2.5" />
-                                                                                {new Date(task.dueDate).toLocaleDateString()}
-                                                                            </span>
-                                                                        )}
-                                                                        {task._count.comments > 0 && (
-                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                                                                                <MessageSquare className="h-2.5 w-2.5" /> {task._count.comments}
-                                                                            </span>
-                                                                        )}
-                                                                        {task._count.attachments > 0 && (
-                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5" title="Attachments">
-                                                                                <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-paperclip"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
-                                                                                {task._count.attachments}
-                                                                            </span>
-                                                                        )}
-                                                                        {task._count.checklistItems > 0 && (
-                                                                            <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
-                                                                                <CheckSquare className="h-2.5 w-2.5" />
-                                                                                {task.checklistItems.filter(i => i.checked).length}/{task._count.checklistItems}
-                                                                            </span>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                                {task.assignee && (
-                                                                    <Avatar className="h-6 w-6 flex-shrink-0">
-                                                                        <AvatarFallback className="text-[10px] bg-primary/20 text-primary">
-                                                                            {task.assignee.name.split(" ").map(n => n[0]).join("")}
-                                                                        </AvatarFallback>
-                                                                    </Avatar>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    )}
-                                                </Draggable>
-                                            ))}
-                                            {provided.placeholder}
+            {boardView === "kanban" && (
+                <DragDropContext onDragEnd={onDragEnd}>
+                    <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: "calc(100vh - 200px)" }}>
+                        {project.columns.map((column) => (
+                            <div key={column.id} className="flex-shrink-0 w-[320px]">
+                                <div className="bg-card/30 rounded-xl border border-border/50 h-full flex flex-col">
+                                    <div className="p-3 flex items-center justify-between border-b border-border/30">
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="font-semibold text-sm">{column.name}</h3>
+                                            <span className="text-xs text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">
+                                                {column.tasks.length}
+                                            </span>
                                         </div>
-                                    )}
-                                </Droppable>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openNewTask(column.id)}>
+                                            <Plus className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </div>
+
+                                    <Droppable droppableId={column.id}>
+                                        {(provided, snapshot) => (
+                                            <div
+                                                ref={provided.innerRef}
+                                                {...provided.droppableProps}
+                                                className={`flex-1 p-2 space-y-2 overflow-y-auto transition-colors ${snapshot.isDraggingOver ? "bg-primary/5" : ""}`}
+                                            >
+                                                {[...column.tasks].sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map((task, index) => (
+                                                    <Draggable key={task.id} draggableId={task.id} index={index}>
+                                                        {(provided, snapshot) => (
+                                                            <div
+                                                                ref={provided.innerRef}
+                                                                {...provided.draggableProps}
+                                                                className={`group rounded-lg border bg-card/80 p-3 cursor-pointer hover:border-primary/30 transition-all ${task.isPinned ? "border-amber-500/30 bg-amber-500/5" : "border-border/50"} ${snapshot.isDragging ? "shadow-lg shadow-primary/10 rotate-1" : ""
+                                                                    } ${task.isDone ? "opacity-60" : ""}`}
+                                                                onClick={() => openEditTask(task)}
+                                                            >
+                                                                <div className="flex items-start gap-2">
+                                                                    <div {...provided.dragHandleProps} className="mt-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                                                        <GripVertical className="h-3.5 w-3.5 text-muted-foreground" />
+                                                                    </div>
+                                                                    <div className="flex-1 min-w-0">
+                                                                        <div className="flex items-center gap-1">
+                                                                            {task.isPinned && <Pin className="h-3 w-3 text-amber-500 rotate-45 flex-shrink-0" />}
+                                                                            <p className={`text-sm font-medium ${task.isDone ? "line-through" : ""}`}>
+                                                                                {task.title}
+                                                                            </p>
+                                                                        </div>
+                                                                        <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                                                                            {task.labels?.map(l => (
+                                                                                <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0 leading-tight" style={{ backgroundColor: `${l.label.color}15`, borderColor: `${l.label.color}30`, color: l.label.color }}>
+                                                                                    {l.label.name}
+                                                                                </Badge>
+                                                                            ))}
+                                                                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>
+                                                                                {task.priority}
+                                                                            </Badge>
+                                                                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${statusColors[task.status] || ""}`}>
+                                                                                {task.status.replace("_", " ")}
+                                                                            </Badge>
+                                                                            {task.dueDate && (
+                                                                                <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                    <Calendar className="h-2.5 w-2.5" />
+                                                                                    {new Date(task.dueDate).toLocaleDateString()}
+                                                                                </span>
+                                                                            )}
+                                                                            {task._count.comments > 0 && (
+                                                                                <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                    <MessageSquare className="h-2.5 w-2.5" /> {task._count.comments}
+                                                                                </span>
+                                                                            )}
+                                                                            {task._count.attachments > 0 && (
+                                                                                <span className="text-[10px] text-muted-foreground flex items-center gap-0.5" title="Attachments">
+                                                                                    <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-paperclip"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                                                                                    {task._count.attachments}
+                                                                                </span>
+                                                                            )}
+                                                                            {task._count.checklistItems > 0 && (
+                                                                                <span className="text-[10px] text-muted-foreground flex items-center gap-0.5">
+                                                                                    <CheckSquare className="h-2.5 w-2.5" />
+                                                                                    {task.checklistItems.filter(i => i.checked).length}/{task._count.checklistItems}
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                    {task.assignee && (
+                                                                        <Avatar className="h-6 w-6 flex-shrink-0">
+                                                                            <AvatarFallback className="text-[10px] bg-primary/20 text-primary">
+                                                                                {task.assignee.name.split(" ").map(n => n[0]).join("")}
+                                                                            </AvatarFallback>
+                                                                        </Avatar>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </Draggable>
+                                                ))}
+                                                {provided.placeholder}
+                                            </div>
+                                        )}
+                                    </Droppable>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                </DragDropContext>
+            )}
+
+            {/* List View */}
+            {boardView === "list" && (
+                <div className="space-y-3" style={{ minHeight: "calc(100vh - 200px)" }}>
+                    {project.columns.map((column) => (
+                        <div key={column.id} className="bg-card/30 rounded-xl border border-border/50 overflow-hidden">
+                            <div className="p-3 flex items-center justify-between border-b border-border/30">
+                                <div className="flex items-center gap-2">
+                                    <h3 className="font-semibold text-sm">{column.name}</h3>
+                                    <span className="text-xs text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded">{column.tasks.length}</span>
+                                </div>
+                                <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openNewTask(column.id)}>
+                                    <Plus className="h-3.5 w-3.5" />
+                                </Button>
+                            </div>
+                            <div className="divide-y divide-border/30">
+                                {[...column.tasks].sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map((task) => (
+                                    <div key={task.id} className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/30 transition-colors ${task.isPinned ? "bg-amber-500/5" : ""}`} onClick={() => openEditTask(task)}>
+                                        <button onClick={(e) => { e.stopPropagation(); togglePin(task); }} className="flex-shrink-0" title={task.isPinned ? "Unpin" : "Pin"}>
+                                            <Pin className={`h-3.5 w-3.5 ${task.isPinned ? "text-amber-500 rotate-45" : "text-muted-foreground/40"}`} />
+                                        </button>
+                                        <div className="flex-1 min-w-0">
+                                            <p className={`text-sm font-medium truncate ${task.isDone ? "line-through text-muted-foreground" : ""}`}>{task.title}</p>
+                                        </div>
+                                        <div className="flex items-center gap-2 flex-shrink-0">
+                                            {task.labels?.slice(0, 2).map(l => (
+                                                <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0" style={{ borderColor: `${l.label.color}30`, color: l.label.color }}>{l.label.name}</Badge>
+                                            ))}
+                                            <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>{task.priority}</Badge>
+                                            {task.dueDate && <span className="text-[10px] text-muted-foreground">{new Date(task.dueDate).toLocaleDateString()}</span>}
+                                            {task.assignee && (
+                                                <Avatar className="h-5 w-5"><AvatarFallback className="text-[8px] bg-primary/20 text-primary">{task.assignee.name.split(" ").map(n => n[0]).join("")}</AvatarFallback></Avatar>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
                         </div>
                     ))}
                 </div>
-            </DragDropContext>
+            )}
+
+            {/* Table View */}
+            {boardView === "table" && (
+                <div className="rounded-xl border border-border/50 overflow-hidden" style={{ minHeight: "calc(100vh - 200px)" }}>
+                    <table className="w-full text-sm">
+                        <thead className="bg-muted/40 border-b border-border/30">
+                            <tr>
+                                <th className="text-left p-3 font-medium text-muted-foreground w-8"></th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Task</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Column</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Status</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Priority</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Assignee</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground">Due Date</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/30">
+                            {project.columns.flatMap(col => col.tasks.map(task => ({ ...task, columnName: col.name }))).sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map(task => (
+                                <tr key={task.id} className={`cursor-pointer hover:bg-muted/20 transition-colors ${task.isPinned ? "bg-amber-500/5" : ""}`} onClick={() => openEditTask(task)}>
+                                    <td className="p-3">
+                                        <button onClick={(e) => { e.stopPropagation(); togglePin(task); }}>
+                                            <Pin className={`h-3.5 w-3.5 ${task.isPinned ? "text-amber-500 rotate-45" : "text-muted-foreground/30"}`} />
+                                        </button>
+                                    </td>
+                                    <td className="p-3">
+                                        <span className={`font-medium ${task.isDone ? "line-through text-muted-foreground" : ""}`}>{task.title}</span>
+                                    </td>
+                                    <td className="p-3 text-muted-foreground">{task.columnName}</td>
+                                    <td className="p-3"><Badge variant="outline" className={`text-[10px] ${statusColors[task.status]}`}>{task.status.replace("_", " ")}</Badge></td>
+                                    <td className="p-3"><Badge variant="outline" className={`text-[10px] ${priorityColors[task.priority]}`}>{task.priority}</Badge></td>
+                                    <td className="p-3 text-muted-foreground">{task.assignee?.name || "—"}</td>
+                                    <td className="p-3 text-muted-foreground">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : "—"}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
 
             {/* ---- Task Dialog ---- */}
             <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
@@ -751,12 +863,25 @@ export default function ProjectPage() {
                             </div>
                         </div>
 
-                        {/* EXTRAS: Labels, Attachments, Dependencies */}
+                        {/* EXTRAS: Labels, Attachments, Dependencies, Time, Pin */}
                         {editingTask && (
                             <>
                                 <Separator className="my-4" />
                                 <div className="space-y-6">
+                                    {/* Pin toggle */}
+                                    <div className="flex items-center gap-2">
+                                        <Button
+                                            variant={editingTask.isPinned ? "default" : "outline"}
+                                            size="sm"
+                                            className="h-8"
+                                            onClick={() => togglePin(editingTask)}
+                                        >
+                                            <Pin className={`h-3.5 w-3.5 mr-1 ${editingTask.isPinned ? "rotate-45" : ""}`} />
+                                            {editingTask.isPinned ? "Pinned" : "Pin to top"}
+                                        </Button>
+                                    </div>
                                     <TaskLabels taskId={editingTask.id} projectId={project.id} initialLabels={editingTask.labels || []} />
+                                    <TimeTracker taskId={editingTask.id} />
                                     <TaskDependencies taskId={editingTask.id} projectId={project.id} initialDependencies={editingTask.dependsOn || []} tasks={project.columns.flatMap(c => c.tasks)} />
                                     <TaskAttachments taskId={editingTask.id} initialAttachments={editingTask.attachments || []} />
                                 </div>

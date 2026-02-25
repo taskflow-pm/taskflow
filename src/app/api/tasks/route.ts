@@ -76,7 +76,7 @@ export async function PUT(req: Request) {
     const session = await auth();
     if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { id, title, description, columnId, position, priority, status, dueDate, assignedTo, isDone } = await req.json();
+    const { id, title, description, columnId, position, priority, status, dueDate, assignedTo, isDone, isPinned } = await req.json();
 
     if (!id) return NextResponse.json({ error: "Task ID required" }, { status: 400 });
 
@@ -97,6 +97,7 @@ export async function PUT(req: Request) {
     if (dueDate !== undefined) updateData.dueDate = dueDate ? new Date(dueDate) : null;
     if (assignedTo !== undefined) updateData.assignedTo = assignedTo || null;
     if (isDone !== undefined) updateData.isDone = isDone;
+    if (isPinned !== undefined) updateData.isPinned = isPinned;
 
     const task = await prisma.task.update({
         where: { id },

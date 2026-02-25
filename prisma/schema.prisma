@@ -29,6 +29,7 @@ model User {
   activityLogs          ActivityLog[]
   categories            Category[]
   notificationSettings  NotificationSettings?
+  timeEntries           TimeEntry[]
 }
 
 model Category {
@@ -65,6 +66,7 @@ model Project {
   bookmarks      Bookmark[]
   activityLogs   ActivityLog[]
   labels         Label[]
+  templates      TaskTemplate[]
 }
 
 model ProjectMember {
@@ -102,6 +104,7 @@ model Task {
   status      String    @default("todo")
   dueDate     DateTime?
   isDone      Boolean   @default(false)
+  isPinned    Boolean   @default(false)
   assignedTo  String?
   createdBy   String?
   createdAt   DateTime  @default(now())
@@ -116,6 +119,7 @@ model Task {
   attachments    Attachment[]
   dependsOn      TaskDependency[] @relation("DependentTask")
   blockedBy      TaskDependency[] @relation("BlockingTask")
+  timeEntries    TimeEntry[]
 }
 
 model ChecklistItem {
@@ -240,4 +244,40 @@ model TaskDependency {
   dependsOn Task @relation("BlockingTask", fields: [dependsOnId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, dependsOnId])
+}
+
+model TaskTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  priority    String   @default("medium")
+  projectId   String
+  createdBy   String
+  createdAt   DateTime @default(now())
+
+  project        Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  checklistItems TemplateChecklistItem[]
+}
+
+model TemplateChecklistItem {
+  id         String @id @default(cuid())
+  templateId String
+  text       String
+  position   Int    @default(0)
+
+  template TaskTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+}
+
+model TimeEntry {
+  id        String    @id @default(cuid())
+  taskId    String
+  userId    String
+  startTime DateTime  @default(now())
+  endTime   DateTime?
+  duration  Int?      // duration in seconds
+  note      String?
+  createdAt DateTime  @default(now())
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
