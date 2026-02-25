@@ -61,7 +61,7 @@ export async function sendNotification({ userId, title, message, type, data }: N
 
     if (!settings) return notification;
 
-    const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+    const appUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
 
     // 3. Send beautiful email if enabled
     if (settings.emailEnabled && settings.emailAddress) {

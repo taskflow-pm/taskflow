@@ -325,6 +325,42 @@ export function platformInviteEmail(data: {
     };
 }
 
+export function otpVerificationEmail(data: {
+    email: string;
+    code: string;
+}): { subject: string; html: string } {
+    return {
+        subject: `${data.code} is your TaskFlow verification code`,
+        html: baseLayout(`
+      <td style="padding:32px 32px 28px;">
+        <div style="text-align:center;margin-bottom:24px;">
+          <p style="margin:0;font-size:40px;line-height:1;">🔒</p>
+          <p style="margin:12px 0 0;font-size:22px;font-weight:700;color:${TEXT_COLOR};">Verify Your Email</p>
+          <p style="margin:8px 0 0;font-size:14px;color:${TEXT_MUTED};line-height:1.5;">
+            Enter this code to complete your registration
+          </p>
+        </div>
+
+        <!-- OTP Code Box -->
+        <div style="margin:24px 0;text-align:center;">
+          <div style="display:inline-block;padding:16px 40px;border-radius:12px;background-color:#f0f0ff;border:2px dashed ${BRAND_COLOR};letter-spacing:8px;font-size:32px;font-weight:700;color:${BRAND_COLOR};font-family:'Courier New',monospace;">
+            ${data.code}
+          </div>
+        </div>
+
+        <div style="text-align:center;">
+          <p style="margin:0;font-size:13px;color:${TEXT_MUTED};line-height:1.6;">
+            This code expires in <strong style="color:${TEXT_COLOR};">10 minutes</strong>.
+          </p>
+          <p style="margin:8px 0 0;font-size:12px;color:#9ca3af;">
+            If you didn't request this, you can safely ignore this email.
+          </p>
+        </div>
+      </td>
+    `, `Your TaskFlow verification code is ${data.code}`),
+    };
+}
+
 export function passwordResetEmail(data: {
     userName: string;
     resetUrl: string;

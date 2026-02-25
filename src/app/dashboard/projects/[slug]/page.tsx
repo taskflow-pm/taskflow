@@ -18,7 +18,7 @@ import {
 import {
     Plus, Trash2, MessageSquare, Calendar, ArrowLeft,
     Users, Loader2, GripVertical, Star,
-    CheckSquare, Square, X, Pin, Columns3, List, Table2
+    CheckSquare, Square, X, Pin, Columns3, List, Table2, Mail, Clock
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -116,6 +116,13 @@ interface ProjectType {
     dueDate: string | null;
 }
 
+interface PendingInvite {
+    id: string;
+    email: string;
+    role: string;
+    createdAt: string;
+}
+
 // Column name -> default task status mapping
 const COLUMN_STATUS_MAP: Record<string, string> = {
     "To Do": "todo",
@@ -174,6 +181,7 @@ export default function ProjectPage() {
     // Member form
     const [memberEmail, setMemberEmail] = useState("");
     const [addingMember, setAddingMember] = useState(false);
+    const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
     const fetchProject = useCallback(async () => {
         try {
@@ -390,6 +398,31 @@ export default function ProjectPage() {
     };
 
     // ---- Member handlers ----
+    const fetchInvites = useCallback(async () => {
+        try {
+            const res = await fetch(`/api/projects/${params.slug}/members`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.pendingInvites) setPendingInvites(data.pendingInvites);
+            }
+        } catch { /* ignore */ }
+    }, [params.slug]);
+
+    // Fetch invites when dialog opens
+    useEffect(() => {
+        if (memberDialogOpen) fetchInvites();
+    }, [memberDialogOpen, fetchInvites]);
+
+    const handleCancelInvite = async (inviteId: string) => {
+        try {
+            await fetch(`/api/projects/${params.slug}/members?inviteId=${inviteId}`, { method: "DELETE" });
+            toast.success("Invite cancelled");
+            fetchInvites();
+        } catch {
+            toast.error("Failed to cancel invite");
+        }
+    };
+
     const handleAddMember = async () => {
         if (!memberEmail.trim()) return;
         setAddingMember(true);
@@ -408,6 +441,7 @@ export default function ProjectPage() {
                     description: `An invite was sent to ${data.email || memberEmail}`,
                     duration: 5000,
                 });
+                fetchInvites();
             } else {
                 toast.success("Member added!");
                 fetchProject();
@@ -999,6 +1033,7 @@ export default function ProjectPage() {
                         </div>
                     )}
                     <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                        {/* Active members */}
                         {project?.members.map((member) => (
                             <div key={member.id} className="flex items-center justify-between py-2 px-3 rounded-lg bg-background/30">
                                 <div className="flex items-center gap-3">
@@ -1022,6 +1057,42 @@ export default function ProjectPage() {
                                 </div>
                             </div>
                         ))}
+
+                        {/* Pending invites */}
+                        {pendingInvites.length > 0 && (
+                            <>
+                                <div className="flex items-center gap-2 pt-2">
+                                    <div className="h-px flex-1 bg-border/50" />
+                                    <span className="text-[10px] text-muted-foreground uppercase tracking-wider">Pending Invites</span>
+                                    <div className="h-px flex-1 bg-border/50" />
+                                </div>
+                                {pendingInvites.map((invite) => (
+                                    <div key={invite.id} className="flex items-center justify-between py-2 px-3 rounded-lg bg-amber-500/5 border border-amber-500/10">
+                                        <div className="flex items-center gap-3">
+                                            <Avatar className="h-8 w-8">
+                                                <AvatarFallback className="bg-amber-500/20 text-amber-500 text-xs">
+                                                    <Mail className="h-3.5 w-3.5" />
+                                                </AvatarFallback>
+                                            </Avatar>
+                                            <div>
+                                                <p className="text-sm font-medium">{invite.email}</p>
+                                                <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                                                    <Clock className="h-2.5 w-2.5" /> Invited {new Date(invite.createdAt).toLocaleDateString()}
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-500">Invited</Badge>
+                                            {isOwner && (
+                                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => handleCancelInvite(invite.id)}>
+                                                    <X className="h-3.5 w-3.5" />
+                                                </Button>
+                                            )}
+                                        </div>
+                                    </div>
+                                ))}
+                            </>
+                        )}
                     </div>
                 </DialogContent>
             </Dialog>

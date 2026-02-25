@@ -11,15 +11,25 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
     const { id } = await params;
 
-    const members = await prisma.projectMember.findMany({
-        where: { project: { slug: id } },
-        include: {
-            user: { select: { id: true, name: true, email: true, avatar: true } },
-        },
-        orderBy: { createdAt: "asc" },
-    });
+    const project = await prisma.project.findFirst({ where: { slug: id } });
+    if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
 
-    return NextResponse.json(members);
+    const [members, pendingInvites] = await Promise.all([
+        prisma.projectMember.findMany({
+            where: { projectId: project.id },
+            include: {
+                user: { select: { id: true, name: true, email: true, avatar: true } },
+            },
+            orderBy: { createdAt: "asc" },
+        }),
+        prisma.projectInvite.findMany({
+            where: { projectId: project.id, accepted: false },
+            select: { id: true, email: true, role: true, createdAt: true },
+            orderBy: { createdAt: "asc" },
+        }),
+    ]);
+
+    return NextResponse.json({ members, pendingInvites });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -116,8 +126,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
 
     // Send invitation email to join the platform
-    const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-    const signupUrl = `${appUrl}/register?invite=${token}&email=${encodeURIComponent(trimmedEmail)}`;
+    const appUrl = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+    const signupUrl = `${appUrl}/signup?invite=${token}&email=${encodeURIComponent(trimmedEmail)}`;
 
     const emailContent = platformInviteEmail({
         email: trimmedEmail,
@@ -147,11 +157,20 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     const { id } = await params;
     const { searchParams } = new URL(req.url);
     const userId = searchParams.get("userId");
-
-    if (!userId) return NextResponse.json({ error: "User ID required" }, { status: 400 });
+    const inviteId = searchParams.get("inviteId");
 
     const project = await prisma.project.findFirst({ where: { slug: id, ownerId: session.user.id } });
     if (!project) return NextResponse.json({ error: "Not authorized" }, { status: 403 });
+
+    // Cancel a pending invite
+    if (inviteId) {
+        await prisma.projectInvite.deleteMany({
+            where: { id: inviteId, projectId: project.id },
+        });
+        return NextResponse.json({ success: true });
+    }
+
+    if (!userId) return NextResponse.json({ error: "User ID or Invite ID required" }, { status: 400 });
 
     if (userId === session.user.id) {
         return NextResponse.json({ error: "Cannot remove yourself as owner" }, { status: 400 });
