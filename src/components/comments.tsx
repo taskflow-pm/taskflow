@@ -129,6 +129,9 @@ export function CommentSection({ taskId, members }: CommentSectionProps) {
 
     useEffect(() => { fetchComments(); }, [fetchComments]);
 
+    // Ref to hold the latest submit function so the editor can call it
+    const submitRef = useRef<() => void>(() => {});
+
     // Comment editor with @mentions
     const editor = useEditor({
         immediatelyRender: false,
@@ -200,12 +203,21 @@ export function CommentSection({ taskId, members }: CommentSectionProps) {
         ],
         editorProps: {
             attributes: {
-                class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[40px] max-h-[120px] overflow-y-auto px-3 py-2",
+                class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[40px] max-h-[120px] overflow-y-auto px-3 py-2 break-words",
+            },
+            handleKeyDown: (_view, event) => {
+                // Enter sends comment, Shift+Enter creates new line
+                if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    submitRef.current();
+                    return true;
+                }
+                return false;
             },
         },
     });
 
-    const handleSubmit = async () => {
+    const handleSubmit = useCallback(async () => {
         if (!editor || editor.isEmpty) return;
         setSubmitting(true);
 
@@ -226,16 +238,24 @@ export function CommentSection({ taskId, members }: CommentSectionProps) {
                 body: JSON.stringify({ taskId, content, mentions }),
             });
 
-            if (!res.ok) throw new Error();
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                throw new Error(err.error || "Failed to post comment");
+            }
 
             editor.commands.clearContent();
             fetchComments();
-        } catch {
-            toast.error("Failed to post comment");
+        } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Failed to post comment");
         } finally {
             setSubmitting(false);
         }
-    };
+    }, [editor, taskId, fetchComments]);
+
+    // Keep submitRef in sync so the editor's handleKeyDown always calls the latest version
+    useEffect(() => {
+        submitRef.current = handleSubmit;
+    }, [handleSubmit]);
 
     const handleDelete = async (commentId: string) => {
         try {
@@ -302,7 +322,11 @@ export function CommentSection({ taskId, members }: CommentSectionProps) {
                     <EditorContent editor={editor} />
                     <div className="flex items-center justify-between px-2 py-1.5 border-t border-border/30">
                         <span className="text-[10px] text-muted-foreground">
-                            Type <kbd className="px-1 py-0.5 rounded bg-muted text-[10px]">@</kbd> to mention
+                            <kbd className="px-1 py-0.5 rounded bg-muted text-[10px]">@</kbd> mention
+                            <span className="mx-1">·</span>
+                            <kbd className="px-1 py-0.5 rounded bg-muted text-[10px]">↵</kbd> send
+                            <span className="mx-1">·</span>
+                            <kbd className="px-1 py-0.5 rounded bg-muted text-[10px]">⇧↵</kbd> new line
                         </span>
                         <Button
                             size="sm"

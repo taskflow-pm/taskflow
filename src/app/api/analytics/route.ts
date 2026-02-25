@@ -11,108 +11,200 @@ export async function GET(req: Request) {
         const projectId = searchParams.get("projectId");
         const userId = session.user.id;
 
-        // Get all tasks in user's projects
-        const projects = await prisma.project.findMany({
-            where: projectId
-                ? { id: projectId }
-                : { OR: [{ ownerId: userId }, { members: { some: { userId } } }] },
-            include: {
-                columns: {
-                    include: {
-                        tasks: {
-                            include: {
-                                assignee: { select: { id: true, name: true } },
+        // Get user's project IDs first (lightweight query)
+        const projectWhere = projectId
+            ? { id: projectId }
+            : { OR: [{ ownerId: userId }, { members: { some: { userId } } }] };
+
+        const projectIds = await prisma.project.findMany({
+            where: projectWhere,
+            select: { id: true },
+        });
+        const ids = projectIds.map(p => p.id);
+
+        if (ids.length === 0) {
+            return NextResponse.json({
+                totalTasks: 0, completedTasks: 0, overdueTasks: 0, totalProjects: 0,
+                statusCounts: { todo: 0, in_progress: 0, review: 0, done: 0 },
+                priorityCounts: { urgent: 0, high: 0, medium: 0, low: 0 },
+                memberStats: [], dailyData: [], projectStats: [],
+            });
+        }
+
+        const taskWhere = { column: { projectId: { in: ids } } };
+        const now = new Date();
+        const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+        // Run all aggregations in parallel
+        const [
+            totalTasks,
+            completedTasks,
+            overdueTasks,
+            statusGroups,
+            priorityGroups,
+            memberTaskGroups,
+            dailyCreated,
+            dailyCompleted,
+            projectStats,
+        ] = await Promise.all([
+            // Total tasks
+            prisma.task.count({ where: taskWhere }),
+
+            // Completed tasks
+            prisma.task.count({ where: { ...taskWhere, OR: [{ isDone: true }, { status: "done" }] } }),
+
+            // Overdue tasks
+            prisma.task.count({
+                where: { ...taskWhere, dueDate: { lt: now }, isDone: false, status: { not: "done" } },
+            }),
+
+            // Status distribution
+            prisma.task.groupBy({
+                by: ["status"],
+                where: taskWhere,
+                _count: { id: true },
+            }),
+
+            // Priority distribution
+            prisma.task.groupBy({
+                by: ["priority"],
+                where: taskWhere,
+                _count: { id: true },
+            }),
+
+            // Tasks per assignee
+            prisma.task.groupBy({
+                by: ["assignedTo", "isDone", "status"],
+                where: { ...taskWhere, assignedTo: { not: null } },
+                _count: { id: true },
+            }),
+
+            // Daily created (last 30 days)
+            prisma.task.groupBy({
+                by: ["createdAt"],
+                where: { ...taskWhere, createdAt: { gte: thirtyDaysAgo } },
+                _count: { id: true },
+            }),
+
+            // Daily completed (last 30 days)
+            prisma.task.groupBy({
+                by: ["updatedAt"],
+                where: {
+                    ...taskWhere,
+                    OR: [{ isDone: true }, { status: "done" }],
+                    updatedAt: { gte: thirtyDaysAgo },
+                },
+                _count: { id: true },
+            }),
+
+            // Per-project stats
+            prisma.project.findMany({
+                where: { id: { in: ids } },
+                select: {
+                    id: true,
+                    name: true,
+                    _count: { select: { members: true } },
+                    columns: {
+                        select: {
+                            _count: { select: { tasks: true } },
+                            tasks: {
+                                where: { OR: [{ isDone: true }, { status: "done" }] },
+                                select: { id: true },
                             },
                         },
                     },
                 },
-                members: {
-                    include: { user: { select: { id: true, name: true } } },
-                },
-            },
-        });
+            }),
+        ]);
 
-        // Flatten tasks
-        const allTasks = projects.flatMap(p => p.columns.flatMap(c => c.tasks));
-
-        // Status distribution
-        const statusCounts = {
-            todo: allTasks.filter(t => t.status === "todo").length,
-            in_progress: allTasks.filter(t => t.status === "in_progress").length,
-            review: allTasks.filter(t => t.status === "review").length,
-            done: allTasks.filter(t => t.status === "done").length,
-        };
-
-        // Priority distribution
-        const priorityCounts = {
-            urgent: allTasks.filter(t => t.priority === "urgent").length,
-            high: allTasks.filter(t => t.priority === "high").length,
-            medium: allTasks.filter(t => t.priority === "medium").length,
-            low: allTasks.filter(t => t.priority === "low").length,
-        };
-
-        // Tasks per member
-        const memberStats = new Map<string, { name: string; total: number; done: number }>();
-        allTasks.forEach(t => {
-            if (t.assignee) {
-                const key = t.assignee.id;
-                const existing = memberStats.get(key) || { name: t.assignee.name, total: 0, done: 0 };
-                existing.total++;
-                if (t.isDone || t.status === "done") existing.done++;
-                memberStats.set(key, existing);
+        // Build status counts from groupBy
+        const statusCounts = { todo: 0, in_progress: 0, review: 0, done: 0 };
+        for (const g of statusGroups) {
+            if (g.status in statusCounts) {
+                statusCounts[g.status as keyof typeof statusCounts] = g._count.id;
             }
-        });
+        }
 
-        // Tasks created over last 30 days (daily)
-        const now = new Date();
-        const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-        const dailyData: { date: string; created: number; completed: number }[] = [];
+        // Build priority counts from groupBy
+        const priorityCounts = { urgent: 0, high: 0, medium: 0, low: 0 };
+        for (const g of priorityGroups) {
+            if (g.priority in priorityCounts) {
+                priorityCounts[g.priority as keyof typeof priorityCounts] = g._count.id;
+            }
+        }
 
+        // Build member stats from groupBy
+        const memberMap = new Map<string, { total: number; done: number }>();
+        for (const g of memberTaskGroups) {
+            if (!g.assignedTo) continue;
+            const existing = memberMap.get(g.assignedTo) || { total: 0, done: 0 };
+            existing.total += g._count.id;
+            if (g.isDone || g.status === "done") existing.done += g._count.id;
+            memberMap.set(g.assignedTo, existing);
+        }
+
+        // Fetch member names for the IDs we found
+        const memberIds = Array.from(memberMap.keys());
+        const memberNames = memberIds.length > 0
+            ? await prisma.user.findMany({
+                where: { id: { in: memberIds } },
+                select: { id: true, name: true },
+            })
+            : [];
+        const nameMap = new Map(memberNames.map(u => [u.id, u.name]));
+
+        const memberStats = Array.from(memberMap.entries()).map(([id, stats]) => ({
+            name: nameMap.get(id) || "Unknown",
+            total: stats.total,
+            done: stats.done,
+        }));
+
+        // Build daily data from groupBy results
+        const createdByDay = new Map<string, number>();
+        for (const g of dailyCreated) {
+            const day = new Date(g.createdAt).toISOString().split("T")[0];
+            createdByDay.set(day, (createdByDay.get(day) || 0) + g._count.id);
+        }
+
+        const completedByDay = new Map<string, number>();
+        for (const g of dailyCompleted) {
+            const day = new Date(g.updatedAt).toISOString().split("T")[0];
+            completedByDay.set(day, (completedByDay.get(day) || 0) + g._count.id);
+        }
+
+        const dailyData = [];
         for (let d = 0; d < 30; d++) {
             const day = new Date(thirtyDaysAgo.getTime() + d * 24 * 60 * 60 * 1000);
             const dayStr = day.toISOString().split("T")[0];
-            const nextDay = new Date(day.getTime() + 24 * 60 * 60 * 1000);
-
-            const created = allTasks.filter(t => {
-                const cd = new Date(t.createdAt);
-                return cd >= day && cd < nextDay;
-            }).length;
-
-            const completed = allTasks.filter(t => {
-                if (!t.isDone && t.status !== "done") return false;
-                const ud = new Date(t.updatedAt);
-                return ud >= day && ud < nextDay;
-            }).length;
-
-            dailyData.push({ date: dayStr, created, completed });
+            dailyData.push({
+                date: dayStr,
+                created: createdByDay.get(dayStr) || 0,
+                completed: completedByDay.get(dayStr) || 0,
+            });
         }
 
-        // Overdue tasks
-        const overdue = allTasks.filter(t => t.dueDate && new Date(t.dueDate) < now && !t.isDone && t.status !== "done").length;
-
-        // Project stats
-        const projectStats = projects.map(p => ({
+        // Build project stats from select results
+        const projectStatsResult = projectStats.map(p => ({
             id: p.id,
             name: p.name,
-            taskCount: p.columns.reduce((acc: number, c) => acc + c.tasks.length, 0),
-            doneCount: p.columns.reduce((acc: number, c) => acc + c.tasks.filter(t => t.isDone || t.status === "done").length, 0),
-            memberCount: p.members.length,
+            taskCount: p.columns.reduce((acc, c) => acc + c._count.tasks, 0),
+            doneCount: p.columns.reduce((acc, c) => acc + c.tasks.length, 0),
+            memberCount: p._count.members,
         }));
 
         return NextResponse.json({
-            totalTasks: allTasks.length,
-            completedTasks: allTasks.filter(t => t.isDone || t.status === "done").length,
-            overdueTasks: overdue,
-            totalProjects: projects.length,
+            totalTasks,
+            completedTasks,
+            overdueTasks,
+            totalProjects: ids.length,
             statusCounts,
             priorityCounts,
-            memberStats: Array.from(memberStats.values()),
+            memberStats,
             dailyData,
-            projectStats,
+            projectStats: projectStatsResult,
         });
     } catch (error) {
         console.error("Analytics error:", error);
         return NextResponse.json({ error: "Failed to load analytics" }, { status: 500 });
     }
 }
-

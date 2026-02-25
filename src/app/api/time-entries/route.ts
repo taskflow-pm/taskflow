@@ -12,16 +12,17 @@ export async function GET(req: Request) {
 
     if (!taskId) return NextResponse.json({ error: "taskId required" }, { status: 400 });
 
-    const entries = await prisma.timeEntry.findMany({
-        where: { taskId },
-        include: { user: { select: { id: true, name: true, email: true } } },
-        orderBy: { startTime: "desc" },
-    });
-
-    // Also check if there's an active timer for this user
-    const activeTimer = await prisma.timeEntry.findFirst({
-        where: { taskId, userId: session.user.id, endTime: null },
-    });
+    // Fetch entries and active timer in parallel
+    const [entries, activeTimer] = await Promise.all([
+        prisma.timeEntry.findMany({
+            where: { taskId },
+            include: { user: { select: { id: true, name: true, email: true } } },
+            orderBy: { startTime: "desc" },
+        }),
+        prisma.timeEntry.findFirst({
+            where: { taskId, userId: session.user.id, endTime: null },
+        }),
+    ]);
 
     return NextResponse.json({ entries, activeTimer });
 }

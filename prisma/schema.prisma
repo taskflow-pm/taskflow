@@ -29,6 +29,7 @@ model User {
   activityLogs          ActivityLog[]
   categories            Category[]
   notificationSettings  NotificationSettings?
+  pushSubscriptions     PushSubscription[]
   timeEntries           TimeEntry[]
 }
 
@@ -67,6 +68,10 @@ model Project {
   activityLogs   ActivityLog[]
   labels         Label[]
   templates      TaskTemplate[]
+  invites        ProjectInvite[]
+
+  @@index([ownerId])
+  @@index([categoryId])
 }
 
 model ProjectMember {
@@ -80,6 +85,7 @@ model ProjectMember {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
+  @@index([userId])
 }
 
 model Column {
@@ -92,6 +98,8 @@ model Column {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tasks   Task[]
+
+  @@index([projectId, position])
 }
 
 model Task {
@@ -120,6 +128,11 @@ model Task {
   dependsOn      TaskDependency[] @relation("DependentTask")
   blockedBy      TaskDependency[] @relation("BlockingTask")
   timeEntries    TimeEntry[]
+
+  @@index([columnId, position])
+  @@index([assignedTo])
+  @@index([dueDate])
+  @@index([isDone])
 }
 
 model ChecklistItem {
@@ -131,6 +144,8 @@ model ChecklistItem {
   createdAt DateTime @default(now())
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, position])
 }
 
 model TaskComment {
@@ -143,6 +158,8 @@ model TaskComment {
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
 }
 
 model Bookmark {
@@ -168,6 +185,8 @@ model Notification {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
 }
 
 model ActivityLog {
@@ -182,6 +201,8 @@ model ActivityLog {
 
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
 }
 
 model NotificationSettings {
@@ -191,10 +212,39 @@ model NotificationSettings {
   emailAddress    String?
   webhookEnabled  Boolean  @default(false)
   webhookUrl      String?
+  pushEnabled     Boolean  @default(false)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model ProjectInvite {
+  id        String   @id @default(cuid())
+  projectId String
+  email     String
+  role      String   @default("member")
+  token     String   @unique
+  expiresAt DateTime
+  accepted  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, email])
 }
 
 model Label {
@@ -280,4 +330,6 @@ model TimeEntry {
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, userId])
 }

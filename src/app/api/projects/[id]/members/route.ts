@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendNotification, sendTemplatedEmail } from "@/lib/notifications";
+import { platformInviteEmail } from "@/lib/email-templates";
+import crypto from "crypto";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
     const session = await auth();
@@ -43,37 +46,98 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
     // Find user by email
     const user = await prisma.user.findUnique({ where: { email: email.trim() } });
-    if (!user) return NextResponse.json({ error: "User not found. They need to sign up first." }, { status: 404 });
 
-    // Check if already a member
-    const existing = await prisma.projectMember.findUnique({
-        where: { projectId_userId: { projectId: project.id, userId: user.id } },
-    });
-    if (existing) return NextResponse.json({ error: "User is already a member" }, { status: 400 });
+    // ============ USER EXISTS — Add directly ============
+    if (user) {
+        // Check if already a member
+        const existing = await prisma.projectMember.findUnique({
+            where: { projectId_userId: { projectId: project.id, userId: user.id } },
+        });
+        if (existing) return NextResponse.json({ error: "User is already a member" }, { status: 400 });
 
-    const member = await prisma.projectMember.create({
-        data: {
-            projectId: project.id,
-            userId: user.id,
-            role: role || "member",
-        },
-        include: {
-            user: { select: { id: true, name: true, email: true, avatar: true } },
-        },
-    });
+        const member = await prisma.projectMember.create({
+            data: {
+                projectId: project.id,
+                userId: user.id,
+                role: role || "member",
+            },
+            include: {
+                user: { select: { id: true, name: true, email: true, avatar: true } },
+            },
+        });
 
-    // Notify the invited user
-    await prisma.notification.create({
-        data: {
+        // Send notification through unified system (email + webhook + push)
+        await sendNotification({
             userId: user.id,
             title: "Project Invitation",
-            message: `You've been added to "${project.name}"`,
+            message: `You've been added to "${project.name}" by ${session.user.name}`,
             type: "project_invite",
-            data: JSON.stringify({ projectId: project.id, slug: project.slug }),
+            data: {
+                projectId: project.id,
+                slug: project.slug,
+                projectName: project.name,
+                invitedByName: session.user.name,
+                role: role || "member",
+            },
+        });
+
+        return NextResponse.json(member, { status: 201 });
+    }
+
+    // ============ USER NOT FOUND — Send invite email ============
+    const trimmedEmail = email.trim().toLowerCase();
+
+    // Check if invite already exists
+    const existingInvite = await prisma.projectInvite.findUnique({
+        where: { projectId_email: { projectId: project.id, email: trimmedEmail } },
+    });
+
+    if (existingInvite && !existingInvite.accepted) {
+        return NextResponse.json({
+            message: "Invitation already sent to this email",
+            invited: true,
+        }, { status: 200 });
+    }
+
+    // Generate invite token
+    const token = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    await prisma.projectInvite.upsert({
+        where: { projectId_email: { projectId: project.id, email: trimmedEmail } },
+        update: { token, expiresAt, accepted: false, role: role || "member" },
+        create: {
+            projectId: project.id,
+            email: trimmedEmail,
+            role: role || "member",
+            token,
+            expiresAt,
         },
     });
 
-    return NextResponse.json(member, { status: 201 });
+    // Send invitation email to join the platform
+    const appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+    const signupUrl = `${appUrl}/register?invite=${token}&email=${encodeURIComponent(trimmedEmail)}`;
+
+    const emailContent = platformInviteEmail({
+        email: trimmedEmail,
+        projectName: project.name,
+        invitedByName: session.user.name || "A team member",
+        role: role || "member",
+        signupUrl,
+    });
+
+    try {
+        await sendTemplatedEmail(trimmedEmail, emailContent);
+    } catch (err) {
+        console.error("[Invite Email Error]", err);
+    }
+
+    return NextResponse.json({
+        message: `User not found. Invitation email sent to ${trimmedEmail}`,
+        invited: true,
+        email: trimmedEmail,
+    }, { status: 200 });
 }
 
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {

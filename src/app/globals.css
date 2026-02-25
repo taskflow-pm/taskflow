@@ -115,6 +115,8 @@ body {
 /* TipTap / Rich Text Editor */
 .tiptap {
   outline: none;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .tiptap p.is-editor-empty:first-child::before {
@@ -197,6 +199,8 @@ body {
 
 .prose-invert {
   color: oklch(0.9 0.005 285);
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 /* @Mention styles */
@@ -211,11 +215,12 @@ body {
   white-space: nowrap;
 }
 
-.mention::before {
-  content: "@";
+/* Comment content */
+.comment-content {
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
-/* Comment content */
 .comment-content p {
   margin: 0;
 }

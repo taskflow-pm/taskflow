@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { sendTemplatedEmail } from "@/lib/notifications";
+import { passwordResetEmail } from "@/lib/email-templates";
 import crypto from "crypto";
-import { sendEmail } from "@/lib/notifications";
 
 export async function POST(req: Request) {
     try {
@@ -14,7 +15,7 @@ export async function POST(req: Request) {
         const user = await prisma.user.findUnique({ where: { email } });
 
         if (!user) {
-            // We return generic success even if user doesn't exist to prevent email enumeration
+            // Return generic success to prevent email enumeration
             return NextResponse.json({ success: true, message: "If this email exists in our system, a reset link was sent." });
         }
 
@@ -30,16 +31,13 @@ export async function POST(req: Request) {
         const appUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
         const resetUrl = `${appUrl}/reset-password?token=${token}`;
 
-        // Send email
-        await sendEmail(
-            user.email,
-            "Reset Your Password",
-            `Hello ${user.name},<br><br>
-            You requested a password reset. Click the link below to set a new password:<br><br>
-            <a href="${resetUrl}">${resetUrl}</a><br><br>
-            This link will expire in 1 hour.<br><br>
-            If you did not request this, please ignore this email.`
-        );
+        // Send beautiful email template
+        const emailContent = passwordResetEmail({
+            userName: user.name,
+            resetUrl,
+        });
+
+        await sendTemplatedEmail(user.email, emailContent);
 
         return NextResponse.json({ success: true, message: "If this email exists in our system, a reset link was sent." });
     } catch (error) {

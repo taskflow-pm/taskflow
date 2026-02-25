@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendNotification } from "@/lib/notifications";
 
 export async function POST(req: Request) {
     const session = await auth();
@@ -37,10 +38,10 @@ export async function POST(req: Request) {
         },
     });
 
-    // Get project for activity log
+    // Get project for activity log and notification data
     const column = await prisma.column.findUnique({
         where: { id: columnId },
-        select: { projectId: true },
+        select: { projectId: true, project: { select: { name: true, slug: true } } },
     });
 
     if (column) {
@@ -56,15 +57,26 @@ export async function POST(req: Request) {
         });
     }
 
-    // Create notification if assigned to someone else
+    // Notify assigned user via unified system (email + webhook + push)
     if (assignedTo && assignedTo !== session.user.id) {
-        await prisma.notification.create({
+        const formattedDue = dueDate
+            ? new Date(dueDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+            : undefined;
+
+        await sendNotification({
+            userId: assignedTo,
+            title: "Task Assigned",
+            message: `You've been assigned to "${task.title}" in ${column?.project?.name || "a project"}`,
+            type: "task_assigned",
             data: {
-                userId: assignedTo,
-                title: "Task Assigned",
-                message: `You've been assigned to "${task.title}"`,
-                type: "task_assigned",
-                data: JSON.stringify({ taskId: task.id, projectId: column?.projectId }),
+                taskId: task.id,
+                projectId: column?.projectId,
+                slug: column?.project?.slug,
+                taskTitle: task.title,
+                projectName: column?.project?.name,
+                assignedByName: session.user.name,
+                priority: priority || "medium",
+                dueDate: formattedDue,
             },
         });
     }
@@ -82,7 +94,7 @@ export async function PUT(req: Request) {
 
     const existingTask = await prisma.task.findUnique({
         where: { id },
-        include: { column: { select: { projectId: true } } },
+        include: { column: { select: { projectId: true, project: { select: { name: true, slug: true } } } } },
     });
 
     if (!existingTask) return NextResponse.json({ error: "Task not found" }, { status: 404 });
@@ -109,15 +121,26 @@ export async function PUT(req: Request) {
         },
     });
 
-    // Create notification if newly assigned
+    // Notify if newly assigned via unified system
     if (assignedTo && assignedTo !== existingTask.assignedTo && assignedTo !== session.user.id) {
-        await prisma.notification.create({
+        const formattedDue = (dueDate !== undefined ? dueDate : existingTask.dueDate)
+            ? new Date(dueDate !== undefined ? dueDate : existingTask.dueDate!).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+            : undefined;
+
+        await sendNotification({
+            userId: assignedTo,
+            title: "Task Assigned",
+            message: `You've been assigned to "${task.title}" in ${existingTask.column.project?.name || "a project"}`,
+            type: "task_assigned",
             data: {
-                userId: assignedTo,
-                title: "Task Assigned",
-                message: `You've been assigned to "${task.title}"`,
-                type: "task_assigned",
-                data: JSON.stringify({ taskId: task.id, projectId: existingTask.column.projectId }),
+                taskId: task.id,
+                projectId: existingTask.column.projectId,
+                slug: existingTask.column.project?.slug,
+                taskTitle: task.title,
+                projectName: existingTask.column.project?.name,
+                assignedByName: session.user.name,
+                priority: priority || existingTask.priority,
+                dueDate: formattedDue,
             },
         });
     }

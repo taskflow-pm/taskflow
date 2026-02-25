@@ -13,55 +13,37 @@ export async function GET(req: Request) {
 
     const userId = session.user.id;
 
-    // Search projects
-    const projects = await prisma.project.findMany({
-        where: {
-            AND: [
-                { OR: [{ ownerId: userId }, { members: { some: { userId } } }] },
-                { OR: [{ name: { contains: q } }, { description: { contains: q } }] },
-            ],
-        },
-        select: { id: true, name: true, slug: true, status: true },
-        take: 5,
-    });
-
-    // Search tasks in user's projects
-    const tasks = await prisma.task.findMany({
-        where: {
-            AND: [
-                {
-                    column: {
-                        project: {
-                            OR: [{ ownerId: userId }, { members: { some: { userId } } }],
-                        },
-                    },
-                },
-                { OR: [{ title: { contains: q } }, { description: { contains: q } }] },
-            ],
-        },
-        select: {
-            id: true,
-            title: true,
-            status: true,
-            priority: true,
-            column: {
-                select: {
-                    name: true,
-                    project: { select: { slug: true, name: true } },
-                },
+    // Run all 3 searches in parallel
+    const [projects, tasks, members] = await Promise.all([
+        prisma.project.findMany({
+            where: {
+                AND: [
+                    { OR: [{ ownerId: userId }, { members: { some: { userId } } }] },
+                    { OR: [{ name: { contains: q } }, { description: { contains: q } }] },
+                ],
             },
-        },
-        take: 8,
-    });
-
-    // Search members
-    const members = await prisma.user.findMany({
-        where: {
-            OR: [{ name: { contains: q } }, { email: { contains: q } }],
-        },
-        select: { id: true, name: true, email: true },
-        take: 5,
-    });
+            select: { id: true, name: true, slug: true, status: true },
+            take: 5,
+        }),
+        prisma.task.findMany({
+            where: {
+                AND: [
+                    { column: { project: { OR: [{ ownerId: userId }, { members: { some: { userId } } }] } } },
+                    { OR: [{ title: { contains: q } }, { description: { contains: q } }] },
+                ],
+            },
+            select: {
+                id: true, title: true, status: true, priority: true,
+                column: { select: { name: true, project: { select: { slug: true, name: true } } } },
+            },
+            take: 8,
+        }),
+        prisma.user.findMany({
+            where: { OR: [{ name: { contains: q } }, { email: { contains: q } }] },
+            select: { id: true, name: true, email: true },
+            take: 5,
+        }),
+    ]);
 
     return NextResponse.json({ projects, tasks, members });
 }

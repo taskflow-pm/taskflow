@@ -143,7 +143,7 @@ export function RichTextEditor({ content, onChange, placeholder, className }: Ri
         },
         editorProps: {
             attributes: {
-                class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[80px] px-3 py-2",
+                class: "prose prose-invert prose-sm max-w-none focus:outline-none min-h-[80px] px-3 py-2 overflow-wrap-anywhere",
             },
         },
     });
@@ -163,7 +163,7 @@ export function RichTextDisplay({ content, className }: { content: string; class
     if (!content || content === "<p></p>") return null;
     return (
         <div
-            className={cn("prose prose-invert prose-sm max-w-none", className)}
+            className={cn("prose prose-invert prose-sm max-w-none break-words", className)}
             dangerouslySetInnerHTML={{ __html: content }}
         />
     );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,6 +45,14 @@ export default function DashboardPage() {
             .finally(() => setLoading(false));
     }, []);
 
+    const statusCounts = useMemo(() => {
+        const counts = { planning: 0, in_progress: 0, on_hold: 0, completed: 0 };
+        for (const p of projects) {
+            if (p.status in counts) counts[p.status as keyof typeof counts]++;
+        }
+        return counts;
+    }, [projects]);
+
     if (loading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
@@ -52,13 +60,6 @@ export default function DashboardPage() {
             </div>
         );
     }
-
-    const statusCounts = {
-        planning: projects.filter(p => p.status === "planning").length,
-        in_progress: projects.filter(p => p.status === "in_progress").length,
-        on_hold: projects.filter(p => p.status === "on_hold").length,
-        completed: projects.filter(p => p.status === "completed").length,
-    };
 
     return (
         <div className="space-y-8">

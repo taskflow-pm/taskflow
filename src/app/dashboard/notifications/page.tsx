@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Bell, BellOff, Check, CheckCheck, Users, ClipboardCheck, MessageSquare } from "lucide-react";
+import { Bell, BellOff, Check, CheckCheck, Users, ClipboardCheck, MessageSquare, Clock, AlertCircle, AtSign } from "lucide-react";
 import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 
@@ -21,6 +21,9 @@ const typeIcons: Record<string, typeof Bell> = {
     task_assigned: ClipboardCheck,
     project_invite: Users,
     comment_added: MessageSquare,
+    mention: AtSign,
+    due_date_reminder: Clock,
+    task_overdue: AlertCircle,
 };
 
 export default function NotificationsPage() {

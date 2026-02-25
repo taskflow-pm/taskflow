@@ -1,22 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Loader2, LayoutDashboard } from "lucide-react";
+import { Loader2, LayoutDashboard, Users } from "lucide-react";
 import { toast } from "sonner";
 
 export default function SignupPage() {
+    return (
+        <Suspense fallback={
+            <div className="min-h-screen flex items-center justify-center p-4">
+                <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            </div>
+        }>
+            <SignupForm />
+        </Suspense>
+    );
+}
+
+function SignupForm() {
     const [name, setName] = useState("");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
+    const [inviteInfo, setInviteInfo] = useState<{ projectName: string; email: string; role: string } | null>(null);
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const inviteToken = searchParams.get("invite");
+    const inviteEmail = searchParams.get("email");
+
+    // Pre-fill email from invite and fetch invite info
+    useEffect(() => {
+        if (inviteEmail) setEmail(decodeURIComponent(inviteEmail));
+        if (inviteToken) {
+            fetch(`/api/invites?token=${inviteToken}`)
+                .then((r) => r.json())
+                .then((data) => {
+                    if (!data.error) setInviteInfo(data);
+                })
+                .catch(() => {});
+        }
+    }, [inviteToken, inviteEmail]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -46,11 +75,32 @@ export default function SignupPage() {
             if (result?.error) {
                 toast.error("Account created but failed to sign in. Please login manually.");
                 router.push("/login");
-            } else {
-                toast.success("Welcome to TaskFlow! 🚀");
-                router.push("/dashboard");
-                router.refresh();
+                return;
             }
+
+            // Accept invite if present
+            if (inviteToken) {
+                try {
+                    const inviteRes = await fetch("/api/invites", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ token: inviteToken }),
+                    });
+                    const inviteData = await inviteRes.json();
+                    if (inviteRes.ok && inviteData.projectSlug) {
+                        toast.success(`Welcome! You've joined "${inviteData.projectName}"`);
+                        router.push(`/dashboard/projects/${inviteData.projectSlug}`);
+                        router.refresh();
+                        return;
+                    }
+                } catch {
+                    // If invite acceptance fails, still redirect to dashboard
+                }
+            }
+
+            toast.success("Welcome to TaskFlow!");
+            router.push("/dashboard");
+            router.refresh();
         } catch {
             toast.error("Something went wrong");
         } finally {
@@ -67,7 +117,23 @@ export default function SignupPage() {
                         <LayoutDashboard className="h-6 w-6 text-primary" />
                     </div>
                     <CardTitle className="text-2xl font-bold">Create account</CardTitle>
-                    <CardDescription>Get started with TaskFlow for free</CardDescription>
+                    <CardDescription>
+                        {inviteInfo
+                            ? "Create your account to join the project"
+                            : "Get started with TaskFlow for free"}
+                    </CardDescription>
+
+                    {/* Invite banner */}
+                    {inviteInfo && (
+                        <div className="mt-3 p-3 rounded-lg bg-primary/5 border border-primary/20">
+                            <div className="flex items-center gap-2 justify-center text-sm">
+                                <Users className="h-4 w-4 text-primary" />
+                                <span className="text-muted-foreground">
+                                    You&apos;re invited to join <strong className="text-foreground">{inviteInfo.projectName}</strong>
+                                </span>
+                            </div>
+                        </div>
+                    )}
                 </CardHeader>
                 <CardContent>
                     <form onSubmit={handleSubmit} className="space-y-4">
@@ -93,6 +159,7 @@ export default function SignupPage() {
                                 onChange={(e) => setEmail(e.target.value)}
                                 required
                                 className="bg-background/50"
+                                readOnly={!!inviteEmail}
                             />
                         </div>
                         <div className="space-y-2">
@@ -110,7 +177,7 @@ export default function SignupPage() {
                         </div>
                         <Button type="submit" className="w-full" disabled={loading}>
                             {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Create Account
+                            {inviteInfo ? "Create Account & Join Project" : "Create Account"}
                         </Button>
                     </form>
                     <div className="mt-6 text-center text-sm text-muted-foreground">

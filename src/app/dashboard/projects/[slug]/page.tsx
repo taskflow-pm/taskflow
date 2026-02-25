@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
@@ -156,6 +156,7 @@ export default function ProjectPage() {
     const [selectedColumnId, setSelectedColumnId] = useState("");
     const [starred, setStarred] = useState(false);
     const [boardView, setBoardView] = useState<"kanban" | "list" | "table">("kanban");
+    const [descExpanded, setDescExpanded] = useState(false);
 
     // Task form
     const [taskTitle, setTaskTitle] = useState("");
@@ -289,6 +290,22 @@ export default function ProjectPage() {
                     });
                 }
                 toast.success("Task created");
+
+                // Refresh project then auto-open the new task in edit mode
+                // so the user can access Labels, Attachments, Comments, etc.
+                setTaskDialogOpen(false);
+                const projRes = await fetch(`/api/projects/${params.slug}`);
+                if (projRes.ok) {
+                    const projData = await projRes.json();
+                    setProject(projData);
+                    const createdTask = projData.columns
+                        .flatMap((c: ColumnType) => c.tasks)
+                        .find((t: TaskType) => t.id === newTask.id);
+                    if (createdTask) {
+                        openEditTask(createdTask);
+                    }
+                }
+                return;
             }
             setTaskDialogOpen(false);
             fetchProject();
@@ -384,9 +401,18 @@ export default function ProjectPage() {
             });
             const data = await res.json();
             if (!res.ok) { toast.error(data.error); return; }
-            toast.success("Member added!");
+
+            // Handle "user not found, invite sent" response
+            if (data.invited) {
+                toast.success(data.message || "Invitation email sent!", {
+                    description: `An invite was sent to ${data.email || memberEmail}`,
+                    duration: 5000,
+                });
+            } else {
+                toast.success("Member added!");
+                fetchProject();
+            }
             setMemberEmail("");
-            fetchProject();
         } catch {
             toast.error("Failed to add member");
         } finally {
@@ -455,10 +481,27 @@ export default function ProjectPage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ id: task.id, isPinned: !task.isPinned }),
             });
+            // Update editingTask locally so the button reflects the change immediately
+            if (editingTask?.id === task.id) {
+                setEditingTask({ ...editingTask, isPinned: !task.isPinned });
+            }
             fetchProject();
             toast.success(task.isPinned ? "Unpinned" : "Pinned to top");
         } catch { toast.error("Failed to toggle pin"); }
     };
+
+    // Pre-sort tasks by pinned status (memoized to avoid re-sorting on every render)
+    const sortedColumns = useMemo(() =>
+        (project?.columns ?? []).map(col => ({
+            ...col,
+            tasks: [...col.tasks].sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)),
+        })),
+    [project?.columns]);
+
+    // Flat sorted tasks for table view
+    const allTasksSorted = useMemo(() =>
+        sortedColumns.flatMap(col => col.tasks.map(task => ({ ...task, columnName: col.name }))),
+    [sortedColumns]);
 
     // ---- Loading ----
     if (loading) {
@@ -494,7 +537,18 @@ export default function ProjectPage() {
                             )}
                         </div>
                         {project.description && (
-                            <RichTextDisplay content={project.description} className="text-sm text-muted-foreground mt-1 [&>p]:m-0" />
+                            <div className="mt-1">
+                                <div className={descExpanded ? "" : "line-clamp-2"}>
+                                    <RichTextDisplay content={project.description} className="text-sm text-muted-foreground [&>p]:m-0" />
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setDescExpanded(!descExpanded)}
+                                    className="text-xs text-primary hover:underline mt-0.5"
+                                >
+                                    {descExpanded ? "Show less" : "Show more"}
+                                </button>
+                            </div>
                         )}
                     </div>
                 </div>
@@ -514,6 +568,9 @@ export default function ProjectPage() {
                     <Button variant="ghost" size="icon" onClick={toggleFavorite} title={starred ? "Remove from favorites" : "Add to favorites"}>
                         <Star className={`h-4 w-4 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
                     </Button>
+                    <Button size="sm" onClick={() => openNewTask(project.columns[0]?.id || "")}>
+                        <Plus className="h-4 w-4 mr-1" /> Add Task
+                    </Button>
                     <Button variant="outline" size="sm" onClick={() => setMemberDialogOpen(true)}>
                         <Users className="h-4 w-4 mr-1" /> Team ({project.members.length})
                     </Button>
@@ -524,7 +581,7 @@ export default function ProjectPage() {
             {boardView === "kanban" && (
                 <DragDropContext onDragEnd={onDragEnd}>
                     <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: "calc(100vh - 200px)" }}>
-                        {project.columns.map((column) => (
+                        {sortedColumns.map((column) => (
                             <div key={column.id} className="flex-shrink-0 w-[320px]">
                                 <div className="bg-card/30 rounded-xl border border-border/50 h-full flex flex-col">
                                     <div className="p-3 flex items-center justify-between border-b border-border/30">
@@ -546,7 +603,7 @@ export default function ProjectPage() {
                                                 {...provided.droppableProps}
                                                 className={`flex-1 p-2 space-y-2 overflow-y-auto transition-colors ${snapshot.isDraggingOver ? "bg-primary/5" : ""}`}
                                             >
-                                                {[...column.tasks].sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map((task, index) => (
+                                                {column.tasks.map((task, index) => (
                                                     <Draggable key={task.id} draggableId={task.id} index={index}>
                                                         {(provided, snapshot) => (
                                                             <div
@@ -630,7 +687,7 @@ export default function ProjectPage() {
             {/* List View */}
             {boardView === "list" && (
                 <div className="space-y-3" style={{ minHeight: "calc(100vh - 200px)" }}>
-                    {project.columns.map((column) => (
+                    {sortedColumns.map((column) => (
                         <div key={column.id} className="bg-card/30 rounded-xl border border-border/50 overflow-hidden">
                             <div className="p-3 flex items-center justify-between border-b border-border/30">
                                 <div className="flex items-center gap-2">
@@ -642,7 +699,7 @@ export default function ProjectPage() {
                                 </Button>
                             </div>
                             <div className="divide-y divide-border/30">
-                                {[...column.tasks].sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map((task) => (
+                                {column.tasks.map((task) => (
                                     <div key={task.id} className={`flex items-center gap-3 p-3 cursor-pointer hover:bg-muted/30 transition-colors ${task.isPinned ? "bg-amber-500/5" : ""}`} onClick={() => openEditTask(task)}>
                                         <button onClick={(e) => { e.stopPropagation(); togglePin(task); }} className="flex-shrink-0" title={task.isPinned ? "Unpin" : "Pin"}>
                                             <Pin className={`h-3.5 w-3.5 ${task.isPinned ? "text-amber-500 rotate-45" : "text-muted-foreground/40"}`} />
@@ -684,7 +741,7 @@ export default function ProjectPage() {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border/30">
-                            {project.columns.flatMap(col => col.tasks.map(task => ({ ...task, columnName: col.name }))).sort((a, b) => (b.isPinned ? 1 : 0) - (a.isPinned ? 1 : 0)).map(task => (
+                            {allTasksSorted.map(task => (
                                 <tr key={task.id} className={`cursor-pointer hover:bg-muted/20 transition-colors ${task.isPinned ? "bg-amber-500/5" : ""}`} onClick={() => openEditTask(task)}>
                                     <td className="p-3">
                                         <button onClick={(e) => { e.stopPropagation(); togglePin(task); }}>
@@ -708,7 +765,7 @@ export default function ProjectPage() {
 
             {/* ---- Task Dialog ---- */}
             <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
-                <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+                <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto overflow-x-hidden">
                     <DialogHeader>
                         <DialogTitle>{editingTask ? "Edit Task" : "New Task"}</DialogTitle>
                         <DialogDescription>

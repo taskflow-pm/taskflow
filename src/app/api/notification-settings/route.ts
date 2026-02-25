@@ -27,7 +27,7 @@ export async function PUT(req: Request) {
     const session = await auth();
     if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const { emailEnabled, emailAddress, webhookEnabled, webhookUrl } = await req.json();
+    const { emailEnabled, emailAddress, webhookEnabled, webhookUrl, pushEnabled } = await req.json();
 
     const settings = await prisma.notificationSettings.upsert({
         where: { userId: session.user.id },
@@ -36,6 +36,7 @@ export async function PUT(req: Request) {
             ...(emailAddress !== undefined && { emailAddress: emailAddress || null }),
             ...(webhookEnabled !== undefined && { webhookEnabled }),
             ...(webhookUrl !== undefined && { webhookUrl: webhookUrl || null }),
+            ...(pushEnabled !== undefined && { pushEnabled }),
         },
         create: {
             userId: session.user.id,
@@ -43,6 +44,7 @@ export async function PUT(req: Request) {
             emailAddress: emailAddress || session.user.email || null,
             webhookEnabled: webhookEnabled ?? false,
             webhookUrl: webhookUrl || null,
+            pushEnabled: pushEnabled ?? false,
         },
     });
 
