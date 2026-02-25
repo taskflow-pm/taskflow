@@ -32,7 +32,10 @@ export default function AnalyticsPage() {
 
     useEffect(() => {
         fetch("/api/analytics")
-            .then(r => r.json())
+            .then(r => {
+                if (!r.ok) throw new Error("Failed");
+                return r.json();
+            })
             .then(d => setData(d))
             .catch(() => { })
             .finally(() => setLoading(false));

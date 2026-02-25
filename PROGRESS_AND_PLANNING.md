@@ -1,7 +1,9 @@
 # TaskFlow: Progress & Planning
 
 ## ✅ Completed Features
-*   **Authentication & User System:** Registration, Login, Session Management (NextAuth).
+
+### Core
+*   **Authentication & User System:** Registration, Login, Session Management (NextAuth), Forgot/Reset Password.
 *   **Core Project Management:** Create, Read, Update, Delete (CRUD) operations for projects.
 *   **Kanban Boards:** Fully functional drag-and-drop boards with customizable columns and tasks.
 *   **Task Details:** Modal for task details with rich-text descriptions (`@tiptap/react`).
@@ -9,40 +11,36 @@
 *   **Project Categorization:** Categories with custom colors and default seeding.
 *   **Project Statuses:** Track projects as Planning, In Progress, On Hold, or Completed.
 *   **Notion-Style Comments:** Rich-text comment section on tasks with `@mention` functionality.
-*   **Notification System:** 
-    *   In-app bell notifications.
-    *   Settings page to configure Email (SMTP) and Webhook notifications.
-*   **Favorites (Stars):** Replaced "Bookmarks" with a standard "Favorites" system (starred projects).
+*   **Notification System:** In-app bell notifications, Email (SMTP), and Webhook notifications.
+*   **Favorites (Stars):** Starred projects for quick access.
 *   **Dashboard Redesign:** High-level statistics, project summaries, and status filtering.
 *   **Dark Modern UI/UX:** Built with Tailwind CSS, `shadcn/ui`, and Lucide icons.
 
-## 🚧 Currently In Progress (High Impact Features)
-We are currently rolling out 6 "High Impact" features. The database schema has been updated, and the backend routes for several of these are built. We are now wiring up the frontend components.
+### High Impact Features
+1.  🔍 **Global Search (⌘K Command Palette)** — Complete.
+2.  📊 **Task Analytics Dashboard** — Complete (`/dashboard/analytics` with recharts).
+3.  📅 **Calendar View** — Complete (`/dashboard/calendar`).
+4.  📎 **File Attachments** — Complete (upload, download, delete in task dialog).
+5.  🏷️ **Task Labels/Tags** — Complete (create, assign, toggle per task/project).
+6.  🔄 **Task Dependencies** — Complete ("Blocked by" / "Blocks" relationships).
 
-1.  🔍 **Global Search (⌘K Command Palette)**
-    *   *Status:* **Complete**. Backend API (`/api/search`) and frontend component (`CommandPalette`) are built and active on `⌘K`.
-2.  📊 **Task Analytics Dashboard**
-    *   *Status:* **Complete**. Backend API (`/api/analytics`) and frontend page (`/dashboard/analytics`) using `recharts` are built and added to the sidebar.
-3.  📅 **Calendar View**
-    *   *Status:* **Complete**. Frontend page (`/dashboard/calendar`) showing project deadlines and task due dates mapped to a monthly grid is built and added to the sidebar.
-4.  📎 **File Attachments**
-    *   *Status:* **Complete**. Backend API and Task Dialog UI for uploading and managing files.
-5.  🏷️ **Task Labels/Tags**
-    *   *Status:* **Complete**. Backend API and UI for creating project labels and attaching them to tasks.
-6.  🔄 **Task Dependencies** ("Blocked by" / "Blocks")
-    *   *Status:* **Complete**. Backend API and UI for selecting blockers from available tasks inside a project.
+### Medium Impact Features (Quality of Life)
+7.  📋 **Task Templates** — Complete. API (`/api/templates`) to create/save/reuse task structures with checklist items.
+8.  ⏱️ **Time Tracking** — Complete. Live start/stop timer, manual time logging, entry history per task.
+9.  🔀 **Multiple Board Views** — Complete. Toggle between Kanban, List, and Table views.
+10. 📌 **Pinned Tasks** — Complete. Pin critical tasks to the top of columns (amber highlight + pin icon).
+
+### Infrastructure
+11. 🗄️ **PostgreSQL Migration** — Complete. Datasource switched from SQLite to PostgreSQL with `directUrl` support for Supabase/Neon.
+12. 🔑 **Forgot / Reset Password** — Complete. Email-based password reset with secure tokens.
 
 ## 🎯 Next Steps / Pending Work
 
-### 1. Move to Medium Impact (Quality of Life) Features
-Once the High Impact features are polished, we can move down your priority list:
-*   📋 **Task Templates:** Save and reuse common task structures.
-*   ⏱️ **Time Tracking:** Start/stop timers, log hours.
-*   🔀 **Multiple Board Views:** List, Table, and Kanban toggles.
-*   📌 **Pinned Tasks:** Pin critical tasks to the top of a column.
-*   🔔 **Real-time Updates:** Sockets/SSE for live board syncing.
+### Remaining Medium Impact
+*   🔔 **Real-time Updates:** WebSockets/SSE for live board syncing across team members.
 
-### 3. Stability & Polish
-*   Ensure the local file upload directory (`public/uploads`) is tracked/ignored properly in `git`.
-*   Mobile responsiveness tweaks for the new Calendar and Analytics views.
-*   Refactor/Clean up stale IDE TypeScript errors if they persist after build.
+### Stability & Polish
+*   Ensure `public/uploads` directory is properly handled for Vercel (consider cloud storage like S3/Cloudinary).
+*   Mobile responsiveness tweaks for Calendar and Analytics views.
+*   Clean up any remaining IDE TypeScript lint warnings.
+*   Add proper error boundaries and loading states throughout.

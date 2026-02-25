@@ -83,25 +83,19 @@ export function Sidebar() {
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <button className="flex items-center gap-3 w-full px-3 py-2 rounded-lg hover:bg-sidebar-accent/50 transition-colors">
-                            <Avatar className="h-8 w-8">
+                            <Avatar className="h-8 w-8 flex-shrink-0">
                                 <AvatarFallback className="bg-primary/20 text-primary text-xs">
                                     {initials}
                                 </AvatarFallback>
                             </Avatar>
-                            <div className="flex-1 text-left">
+                            <div className="flex-1 min-w-0 text-left">
                                 <p className="text-sm font-medium truncate">{user?.name || "User"}</p>
                                 <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
                             </div>
-                            <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                            <ChevronDown className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                         </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-56">
-                        <DropdownMenuItem asChild>
-                            <Link href="/dashboard/settings">
-                                <User className="h-4 w-4 mr-2" />
-                                Profile
-                            </Link>
-                        </DropdownMenuItem>
                         <DropdownMenuItem asChild>
                             <Link href="/dashboard/settings">
                                 <Settings className="h-4 w-4 mr-2" />
