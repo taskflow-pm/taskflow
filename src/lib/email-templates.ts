@@ -40,7 +40,11 @@ function baseLayout(content: string, preheader?: string): string {
           <!-- Main Card -->
           <tr>
             <td style="background-color:${CARD_BG};border-radius:16px;border:1px solid ${BORDER_COLOR};box-shadow:0 1px 3px rgba(0,0,0,0.06);">
-              ${content}
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  ${content}
+                </tr>
+              </table>
             </td>
           </tr>
           <!-- Footer -->
@@ -343,9 +347,7 @@ export function otpVerificationEmail(data: {
 
         <!-- OTP Code Box -->
         <div style="margin:24px 0;text-align:center;">
-          <div style="display:inline-block;padding:16px 40px;border-radius:12px;background-color:#f0f0ff;border:2px dashed ${BRAND_COLOR};letter-spacing:8px;font-size:32px;font-weight:700;color:${BRAND_COLOR};font-family:'Courier New',monospace;">
-            ${data.code}
-          </div>
+          <div style="display:inline-block;padding:16px 32px 16px 40px;border-radius:12px;background-color:#f0f0ff;border:2px dashed ${BRAND_COLOR};letter-spacing:8px;font-size:32px;font-weight:700;color:${BRAND_COLOR};font-family:'Courier New',monospace;">${data.code}</div>
         </div>
 
         <div style="text-align:center;">

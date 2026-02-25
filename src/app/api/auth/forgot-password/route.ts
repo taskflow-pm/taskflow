@@ -28,7 +28,14 @@ export async function POST(req: Request) {
             data: { resetToken: token, resetTokenExpiry: expiry },
         });
 
-        const appUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
+        let appUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+        // Override localhost if we have a real host from the request headers
+        const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+        if (host && appUrl.includes("localhost")) {
+            const protocol = req.headers.get("x-forwarded-proto") || (req.url.startsWith("https") ? "https" : "http");
+            appUrl = `${protocol}://${host}`;
+        }
+
         const resetUrl = `${appUrl}/reset-password?token=${token}`;
 
         // Send beautiful email template

@@ -43,50 +43,65 @@ export default function ForgotPasswordPage() {
         <div className="min-h-screen flex items-center justify-center p-4">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.25_0.1_275),transparent_50%)]" />
             <Card className="w-full max-w-md relative z-10 border-border/50 bg-card/80 backdrop-blur-xl">
-                <CardHeader className="text-center space-y-2">
-                    <div className="mx-auto w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-2">
-                        <KeyRound className="h-6 w-6 text-primary" />
-                    </div>
-                    <CardTitle className="text-2xl font-bold">Forgot password</CardTitle>
-                    <CardDescription>
-                        Enter your email address to receive a password reset link.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    {!success ? (
-                        <form onSubmit={handleSubmit} className="space-y-4">
-                            <div className="space-y-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    placeholder="you@example.com"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    required
-                                    className="bg-background/50"
-                                />
+                {!success ? (
+                    <>
+                        <CardHeader className="text-center space-y-2">
+                            <div className="mx-auto w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-2">
+                                <KeyRound className="h-6 w-6 text-primary" />
                             </div>
-                            <Button type="submit" className="w-full" disabled={loading}>
-                                {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                                Send reset link
-                            </Button>
-                        </form>
-                    ) : (
+                            <CardTitle className="text-2xl font-bold">Forgot password</CardTitle>
+                            <CardDescription>
+                                Enter your email address to receive a password reset link.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent>
+                            <form onSubmit={handleSubmit} className="space-y-4">
+                                <div className="space-y-2">
+                                    <Label htmlFor="email">Email address</Label>
+                                    <Input
+                                        id="email"
+                                        type="email"
+                                        placeholder="you@example.com"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        required
+                                        className="bg-background/50"
+                                    />
+                                </div>
+                                <Button type="submit" className="w-full" disabled={loading}>
+                                    {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    Send reset link
+                                </Button>
+                            </form>
+                            <div className="mt-6 text-center">
+                                <Link href="/login" className="text-sm font-medium text-primary hover:underline inline-flex items-center">
+                                    <ArrowLeft className="h-4 w-4 mr-1" />
+                                    Back to log in
+                                </Link>
+                            </div>
+                        </CardContent>
+                    </>
+                ) : (
+                    <CardContent className="pt-6">
+                        <div className="text-center space-y-2 mb-6">
+                            <div className="mx-auto w-12 h-12 bg-primary/10 rounded-xl flex items-center justify-center mb-2">
+                                <KeyRound className="h-6 w-6 text-primary" />
+                            </div>
+                        </div>
                         <div className="p-4 bg-primary/10 rounded-lg text-center space-y-3">
                             <p className="font-medium text-primary">Email Sent!</p>
                             <p className="text-sm text-foreground/80">
                                 We've sent an email to <strong>{email}</strong> with a link to reset your password.
                             </p>
                         </div>
-                    )}
-                    <div className="mt-6 text-center">
-                        <Link href="/login" className="text-sm font-medium text-primary hover:underline inline-flex items-center">
-                            <ArrowLeft className="h-4 w-4 mr-1" />
-                            Back to log in
-                        </Link>
-                    </div>
-                </CardContent>
+                        <div className="mt-6 text-center">
+                            <Link href="/login" className="text-sm font-medium text-primary hover:underline inline-flex items-center">
+                                <ArrowLeft className="h-4 w-4 mr-1" />
+                                Back to log in
+                            </Link>
+                        </div>
+                    </CardContent>
+                )}
             </Card>
         </div>
     );
