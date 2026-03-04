@@ -19,6 +19,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 });
 
                 if (!user) return null;
+                if (user.isBanned) return null;
 
                 const isValid = await bcrypt.compare(
                     credentials.password as string,
@@ -32,6 +33,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                     name: user.name,
                     email: user.email,
                     image: user.avatar,
+                    role: user.role,
                 };
             },
         }),
@@ -39,13 +41,15 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
-                token.id = user.id;
+                token.id = user.id as string;
+                token.role = (user as { role: string }).role;
             }
             return token;
         },
         async session({ session, token }) {
             if (session.user) {
                 session.user.id = token.id as string;
+                session.user.role = token.role as string;
             }
             return session;
         },
