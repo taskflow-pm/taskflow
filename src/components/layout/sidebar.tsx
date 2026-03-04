@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import {
     LayoutDashboard, FolderKanban, Star, Bell, Settings,
-    LogOut, Plus, ChevronDown, User, BarChart2, Calendar
+    LogOut, Plus, ChevronDown, User, BarChart2, Calendar, Shield
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -77,6 +77,19 @@ export function Sidebar() {
                     );
                 })}
             </nav>
+
+            {/* Admin Link */}
+            {session?.user?.role === "admin" && (
+                <div className="px-3 mb-2">
+                    <Link
+                        href="/admin"
+                        className="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-amber-400 hover:bg-sidebar-accent/50 transition-colors"
+                    >
+                        <Shield className="h-4 w-4" />
+                        Admin Panel
+                    </Link>
+                </div>
+            )}
 
             {/* User Menu */}
             <div className="p-3 border-t border-sidebar-border">
