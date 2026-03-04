@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-    FolderKanban, CheckSquare, Users, Plus, ArrowRight,
-    Clock, Rocket, Pause, CheckCircle
+    FolderKanban, Users, Plus, ArrowRight,
+    Clock, Rocket, Pause, CheckCircle, Calendar
 } from "lucide-react";
+import { useProjects } from "@/hooks/use-projects";
 
 interface Project {
     id: string;
@@ -34,16 +35,7 @@ const statusConfig: Record<string, { label: string; icon: typeof Clock; color: s
 
 export default function DashboardPage() {
     const { data: session } = useSession();
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    useEffect(() => {
-        fetch("/api/projects")
-            .then((r) => r.json())
-            .then((data) => { setProjects(Array.isArray(data) ? data : []); })
-            .catch(() => { })
-            .finally(() => setLoading(false));
-    }, []);
+    const { projects, isLoading } = useProjects();
 
     const statusCounts = useMemo(() => {
         const counts = { planning: 0, in_progress: 0, on_hold: 0, completed: 0 };
@@ -53,7 +45,7 @@ export default function DashboardPage() {
         return counts;
     }, [projects]);
 
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -67,12 +59,12 @@ export default function DashboardPage() {
             <div>
                 <h1 className="text-2xl font-bold">Dashboard</h1>
                 <p className="text-muted-foreground">
-                    Welcome back, {session?.user?.name} 👋
+                    Welcome back, {session?.user?.name}
                 </p>
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                 {[
                     { label: "Total Projects", value: projects.length, icon: FolderKanban, color: "text-blue-400" },
                     { label: "In Progress", value: statusCounts.in_progress, icon: Rocket, color: "text-amber-400" },
@@ -80,12 +72,12 @@ export default function DashboardPage() {
                     { label: "On Hold", value: statusCounts.on_hold, icon: Pause, color: "text-orange-400" },
                 ].map((stat, i) => (
                     <Card key={i} className="bg-card/50 border-border/50">
-                        <CardContent className="p-4 flex items-center gap-4">
+                        <CardContent className="p-3 sm:p-4 flex items-center gap-3 sm:gap-4">
                             <div className={`p-2 rounded-lg bg-background ${stat.color}`}>
                                 <stat.icon className="h-5 w-5" />
                             </div>
                             <div>
-                                <p className="text-2xl font-bold">{stat.value}</p>
+                                <p className="text-xl sm:text-2xl font-bold">{stat.value}</p>
                                 <p className="text-xs text-muted-foreground">{stat.label}</p>
                             </div>
                         </CardContent>
@@ -119,7 +111,7 @@ export default function DashboardPage() {
                     </Card>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                        {projects.map((project) => {
+                        {projects.map((project: Project) => {
                             const sc = statusConfig[project.status] || statusConfig.planning;
                             const StatusIcon = sc.icon;
                             return (
@@ -160,7 +152,7 @@ export default function DashboardPage() {
                                                     </span>
                                                     {project.dueDate && (
                                                         <span className="flex items-center gap-1">
-                                                            📅 {new Date(project.dueDate).toLocaleDateString()}
+                                                            <Calendar className="h-3 w-3" /> {new Date(project.dueDate).toLocaleDateString()}
                                                         </span>
                                                     )}
                                                 </div>

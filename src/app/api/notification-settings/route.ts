@@ -10,12 +10,14 @@ export async function GET() {
         where: { userId: session.user.id },
     });
 
-    // Auto-create if doesn't exist
+    // Auto-create with email + push enabled by default
     if (!settings) {
         settings = await prisma.notificationSettings.create({
             data: {
                 userId: session.user.id,
+                emailEnabled: true,
                 emailAddress: session.user.email || null,
+                pushEnabled: true,
             },
         });
     }
@@ -40,11 +42,11 @@ export async function PUT(req: Request) {
         },
         create: {
             userId: session.user.id,
-            emailEnabled: emailEnabled ?? false,
+            emailEnabled: emailEnabled ?? true,
             emailAddress: emailAddress || session.user.email || null,
             webhookEnabled: webhookEnabled ?? false,
             webhookUrl: webhookUrl || null,
-            pushEnabled: pushEnabled ?? false,
+            pushEnabled: pushEnabled ?? true,
         },
     });
 

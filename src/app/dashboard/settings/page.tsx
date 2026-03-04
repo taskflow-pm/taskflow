@@ -337,19 +337,19 @@ export default function SettingsPage() {
                 <p className="text-muted-foreground">Manage your account, preferences, and notifications</p>
             </div>
 
-            <Tabs defaultValue="profile" orientation="vertical" className="gap-6">
-                {/* Sidebar navigation */}
-                <TabsList variant="line" className="bg-transparent w-[200px] h-auto p-0 gap-0.5 shrink-0">
-                    <TabsTrigger value="profile" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm">
+            <Tabs defaultValue="profile" orientation="vertical" className="flex-col sm:flex-row gap-6">
+                {/* Sidebar navigation — horizontal on mobile, vertical on desktop */}
+                <TabsList variant="line" className="bg-transparent sm:w-[200px] h-auto p-0 gap-0.5 shrink-0 flex-row sm:flex-col overflow-x-auto">
+                    <TabsTrigger value="profile" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm whitespace-nowrap">
                         <User className="h-4 w-4" /> Profile
                     </TabsTrigger>
-                    <TabsTrigger value="security" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm">
+                    <TabsTrigger value="security" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm whitespace-nowrap">
                         <Shield className="h-4 w-4" /> Security
                     </TabsTrigger>
-                    <TabsTrigger value="categories" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm">
+                    <TabsTrigger value="categories" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm whitespace-nowrap">
                         <FolderKanban className="h-4 w-4" /> Categories
                     </TabsTrigger>
-                    <TabsTrigger value="notifications" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm">
+                    <TabsTrigger value="notifications" className="justify-start gap-2.5 px-3 py-2.5 h-auto data-[state=active]:bg-muted rounded-lg text-sm whitespace-nowrap">
                         <Bell className="h-4 w-4" /> Notifications
                     </TabsTrigger>
                 </TabsList>
@@ -430,7 +430,7 @@ export default function SettingsPage() {
                                     <CardDescription>Overview of your account usage</CardDescription>
                                 </CardHeader>
                                 <CardContent>
-                                    <div className="grid grid-cols-3 gap-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                                         <div className="flex items-center gap-3 p-3 rounded-lg bg-background/30">
                                             <div className="p-2 rounded-lg bg-indigo-500/10">
                                                 <FolderKanban className="h-4 w-4 text-indigo-400" />
@@ -485,7 +485,7 @@ export default function SettingsPage() {
                                         className="bg-background/50"
                                     />
                                 </div>
-                                <div className="grid grid-cols-2 gap-4">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     <div className="space-y-2">
                                         <Label>New Password</Label>
                                         <Input

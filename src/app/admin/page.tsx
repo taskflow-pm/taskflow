@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Users, FolderKanban, CheckSquare, UserPlus, ShieldBan } from "lucide-react";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 
 interface Stats {
     totalUsers: number;
@@ -23,18 +24,9 @@ interface Stats {
 }
 
 export default function AdminDashboardPage() {
-    const [stats, setStats] = useState<Stats | null>(null);
-    const [loading, setLoading] = useState(true);
+    const { data: stats, isLoading } = useSWR<Stats>("/api/admin/stats", fetcher, { revalidateOnFocus: false });
 
-    useEffect(() => {
-        fetch("/api/admin/stats")
-            .then((r) => r.json())
-            .then(setStats)
-            .catch(() => {})
-            .finally(() => setLoading(false));
-    }, []);
-
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -87,18 +79,18 @@ export default function AdminDashboardPage() {
                             <thead>
                                 <tr className="border-b border-border/50">
                                     <th className="text-left py-3 px-2 text-muted-foreground font-medium">Name</th>
-                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium">Email</th>
-                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium">Projects</th>
+                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium hidden sm:table-cell">Email</th>
+                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium hidden sm:table-cell">Projects</th>
                                     <th className="text-left py-3 px-2 text-muted-foreground font-medium">Status</th>
-                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium">Joined</th>
+                                    <th className="text-left py-3 px-2 text-muted-foreground font-medium hidden sm:table-cell">Joined</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {stats.recentUsers.map((user) => (
                                     <tr key={user.id} className="border-b border-border/30">
                                         <td className="py-3 px-2 font-medium">{user.name}</td>
-                                        <td className="py-3 px-2 text-muted-foreground">{user.email}</td>
-                                        <td className="py-3 px-2">{user._count.projects}</td>
+                                        <td className="py-3 px-2 text-muted-foreground hidden sm:table-cell">{user.email}</td>
+                                        <td className="py-3 px-2 hidden sm:table-cell">{user._count.projects}</td>
                                         <td className="py-3 px-2">
                                             {user.isBanned ? (
                                                 <Badge variant="destructive" className="text-xs">Banned</Badge>
@@ -106,7 +98,7 @@ export default function AdminDashboardPage() {
                                                 <Badge variant="secondary" className="text-xs">Active</Badge>
                                             )}
                                         </td>
-                                        <td className="py-3 px-2 text-muted-foreground">
+                                        <td className="py-3 px-2 text-muted-foreground hidden sm:table-cell">
                                             {new Date(user.createdAt).toLocaleDateString()}
                                         </td>
                                     </tr>

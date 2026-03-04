@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +31,8 @@ interface CalendarProject {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"];
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAYS_FULL = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAYS_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
 
 const priorityColors: Record<string, string> = {
     urgent: "bg-red-500/20 text-red-400 border-red-500/30",
@@ -47,56 +50,16 @@ const statusDot: Record<string, string> = {
 
 export default function CalendarPage() {
     const [currentDate, setCurrentDate] = useState(new Date());
-    const [tasks, setTasks] = useState<CalendarTask[]>([]);
-    const [projects, setProjects] = useState<CalendarProject[]>([]);
-    const [loading, setLoading] = useState(true);
     const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-    useEffect(() => {
-        Promise.all([
-            fetch("/api/projects").then(r => r.json()),
-        ]).then(([projectData]) => {
-            const allProjects: CalendarProject[] = [];
-            const allTasks: CalendarTask[] = [];
+    const { data, isLoading } = useSWR<{ tasks: CalendarTask[]; projects: CalendarProject[] }>(
+        "/api/calendar-tasks",
+        fetcher,
+        { revalidateOnFocus: false }
+    );
 
-            if (Array.isArray(projectData)) {
-                projectData.forEach((p: any) => {
-                    allProjects.push({
-                        id: p.id, name: p.name, slug: p.slug,
-                        startDate: p.startDate, dueDate: p.dueDate,
-                    });
-                });
-            }
-
-            // Fetch tasks for each project
-            Promise.all(
-                allProjects.map(p =>
-                    fetch(`/api/projects/${p.slug}`)
-                        .then(r => r.json())
-                        .then(data => {
-                            if (data?.columns) {
-                                data.columns.forEach((col: any) => {
-                                    col.tasks?.forEach((t: any) => {
-                                        if (t.dueDate) {
-                                            allTasks.push({
-                                                id: t.id, title: t.title, dueDate: t.dueDate,
-                                                status: t.status, priority: t.priority,
-                                                projectSlug: p.slug, projectName: p.name,
-                                            });
-                                        }
-                                    });
-                                });
-                            }
-                        })
-                        .catch(() => { })
-                )
-            ).then(() => {
-                setTasks(allTasks);
-                setProjects(allProjects);
-                setLoading(false);
-            });
-        }).catch(() => setLoading(false));
-    }, []);
+    const tasks = data?.tasks ?? [];
+    const projects = data?.projects ?? [];
 
     const year = currentDate.getFullYear();
     const month = currentDate.getMonth();
@@ -129,7 +92,7 @@ export default function CalendarPage() {
     const selectedTasks = selectedDate ? getTasksForDate(selectedDate) : [];
     const selectedProjectEvents = selectedDate ? getProjectEventsForDate(selectedDate) : [];
 
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -170,9 +133,10 @@ export default function CalendarPage() {
                     <CardContent>
                         {/* Day headers */}
                         <div className="grid grid-cols-7 mb-1">
-                            {DAYS.map(d => (
-                                <div key={d} className="text-center text-xs font-medium text-muted-foreground py-2">
-                                    {d}
+                            {DAYS_FULL.map((d, i) => (
+                                <div key={d + i} className="text-center text-xs font-medium text-muted-foreground py-2">
+                                    <span className="hidden sm:inline">{d}</span>
+                                    <span className="sm:hidden">{DAYS_SHORT[i]}</span>
                                 </div>
                             ))}
                         </div>
@@ -180,7 +144,7 @@ export default function CalendarPage() {
                         {/* Calendar cells */}
                         <div className="grid grid-cols-7 gap-px">
                             {cells.map((day, i) => {
-                                if (day === null) return <div key={`e-${i}`} className="min-h-[80px]" />;
+                                if (day === null) return <div key={`e-${i}`} className="min-h-[48px] sm:min-h-[80px]" />;
 
                                 const dateStr = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
                                 const dayTasks = getTasksForDate(dateStr);
@@ -194,7 +158,7 @@ export default function CalendarPage() {
                                         key={dateStr}
                                         type="button"
                                         onClick={() => setSelectedDate(isSelected ? null : dateStr)}
-                                        className={`min-h-[80px] p-1.5 rounded-lg text-left transition-colors border ${isSelected
+                                        className={`min-h-[48px] sm:min-h-[80px] p-1 sm:p-1.5 rounded-lg text-left transition-colors border ${isSelected
                                                 ? "border-primary bg-primary/5"
                                                 : isToday
                                                     ? "border-primary/30 bg-primary/5"
@@ -204,7 +168,8 @@ export default function CalendarPage() {
                                         <div className={`text-xs font-medium mb-1 ${isToday ? "text-primary" : ""}`}>
                                             {day}
                                         </div>
-                                        <div className="space-y-0.5">
+                                        {/* Desktop: show task text */}
+                                        <div className="hidden sm:block space-y-0.5">
                                             {dayTasks.slice(0, 2).map(t => (
                                                 <div
                                                     key={t.id}
@@ -221,10 +186,24 @@ export default function CalendarPage() {
                                             )}
                                             {dayProjects.map(p => (
                                                 <div key={p.id} className="text-[9px] px-1 py-0.5 rounded bg-purple-500/10 text-purple-400 truncate border border-purple-500/20">
-                                                    📅 {p.name}
+                                                    {p.name}
                                                 </div>
                                             ))}
                                         </div>
+                                        {/* Mobile: show colored dots */}
+                                        {hasEvents && (
+                                            <div className="sm:hidden flex gap-0.5 flex-wrap mt-0.5">
+                                                {dayTasks.slice(0, 3).map(t => (
+                                                    <span key={t.id} className={`w-1.5 h-1.5 rounded-full ${statusDot[t.status] || statusDot.todo}`} />
+                                                ))}
+                                                {dayProjects.map(p => (
+                                                    <span key={p.id} className="w-1.5 h-1.5 rounded-full bg-purple-400" />
+                                                ))}
+                                                {dayTasks.length > 3 && (
+                                                    <span className="text-[8px] text-muted-foreground">+{dayTasks.length - 3}</span>
+                                                )}
+                                            </div>
+                                        )}
                                     </button>
                                 );
                             })}
@@ -260,7 +239,7 @@ export default function CalendarPage() {
                                             <div className="p-2 rounded-lg bg-purple-500/5 border border-purple-500/20 hover:bg-purple-500/10 mb-2">
                                                 <p className="text-sm font-medium text-purple-400">{p.name}</p>
                                                 <p className="text-[10px] text-muted-foreground">
-                                                    {p.startDate?.startsWith(selectedDate) ? "📅 Start date" : "🏁 Due date"}
+                                                    {p.startDate?.startsWith(selectedDate) ? "Start date" : "Due date"}
                                                 </p>
                                             </div>
                                         </Link>
@@ -287,7 +266,7 @@ export default function CalendarPage() {
                     {/* Upcoming deadlines */}
                     <Card className="bg-card/50 border-border/50">
                         <CardHeader className="pb-2">
-                            <CardTitle className="text-sm font-medium">📌 Upcoming Deadlines</CardTitle>
+                            <CardTitle className="text-sm font-medium">Upcoming Deadlines</CardTitle>
                         </CardHeader>
                         <CardContent>
                             {(() => {
@@ -297,7 +276,7 @@ export default function CalendarPage() {
                                     .slice(0, 5);
 
                                 if (upcoming.length === 0) {
-                                    return <p className="text-sm text-muted-foreground">No upcoming deadlines 🎉</p>;
+                                    return <p className="text-sm text-muted-foreground">No upcoming deadlines</p>;
                                 }
 
                                 return (

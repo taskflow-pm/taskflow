@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import Link from "next/link";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Star, FolderKanban, Users, ArrowRight, X } from "lucide-react";
@@ -29,18 +30,8 @@ const statusLabels: Record<string, string> = {
 };
 
 export default function FavoritesPage() {
-    const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    const fetchFavorites = () => {
-        fetch("/api/bookmarks")
-            .then((r) => r.json())
-            .then((data) => setFavorites(Array.isArray(data) ? data : []))
-            .catch(() => { })
-            .finally(() => setLoading(false));
-    };
-
-    useEffect(() => { fetchFavorites(); }, []);
+    const { data, isLoading, mutate } = useSWR("/api/bookmarks", fetcher, { revalidateOnFocus: false });
+    const favorites: FavoriteItem[] = Array.isArray(data) ? data : [];
 
     const removeFavorite = async (projectId: string) => {
         await fetch("/api/bookmarks", {
@@ -49,10 +40,10 @@ export default function FavoritesPage() {
             body: JSON.stringify({ projectId }),
         });
         toast.success("Removed from favorites");
-        fetchFavorites();
+        mutate();
     };
 
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />

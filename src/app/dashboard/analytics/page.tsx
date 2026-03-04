@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
     CheckSquare, Clock, AlertTriangle, FolderKanban, Loader2,
@@ -37,21 +38,9 @@ const STATUS_COLORS = ["#6366f1", "#f59e0b", "#8b5cf6", "#10b981"];
 const PRIORITY_COLORS = { urgent: "#ef4444", high: "#f97316", medium: "#eab308", low: "#3b82f6" };
 
 export default function AnalyticsPage() {
-    const [data, setData] = useState<Analytics | null>(null);
-    const [loading, setLoading] = useState(true);
+    const { data, isLoading } = useSWR<Analytics>("/api/analytics", fetcher, { revalidateOnFocus: false });
 
-    useEffect(() => {
-        fetch("/api/analytics")
-            .then(r => {
-                if (!r.ok) throw new Error("Failed");
-                return r.json();
-            })
-            .then(d => setData(d))
-            .catch(() => { })
-            .finally(() => setLoading(false));
-    }, []);
-
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />

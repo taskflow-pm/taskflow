@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useState } from "react";
 import Link from "next/link";
+import useSWR from "swr";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -21,6 +22,8 @@ import {
 import { FolderKanban, Users, Plus, ArrowRight, MoreVertical, Pencil, Trash2, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
+import { useProjects } from "@/hooks/use-projects";
+import { fetcher } from "@/lib/fetcher";
 
 interface Category {
     id: string;
@@ -55,9 +58,8 @@ const statusOptions = [
 ];
 
 export default function ProjectsPage() {
-    const [projects, setProjects] = useState<Project[]>([]);
-    const [categories, setCategories] = useState<Category[]>([]);
-    const [loading, setLoading] = useState(true);
+    const { projects, isLoading, mutate } = useProjects();
+    const { data: categories = [] } = useSWR<Category[]>("/api/categories", fetcher);
 
     // Edit state
     const [editProject, setEditProject] = useState<Project | null>(null);
@@ -72,19 +74,6 @@ export default function ProjectsPage() {
     // Delete state
     const [deleteProject, setDeleteProject] = useState<Project | null>(null);
     const [deleting, setDeleting] = useState(false);
-
-    const fetchProjects = () => {
-        fetch("/api/projects")
-            .then((r) => r.json())
-            .then((data) => setProjects(Array.isArray(data) ? data : []))
-            .catch(() => { })
-            .finally(() => setLoading(false));
-    };
-
-    useEffect(() => {
-        fetchProjects();
-        fetch("/api/categories").then(r => r.json()).then(d => setCategories(Array.isArray(d) ? d : [])).catch(() => {});
-    }, []);
 
     const openEdit = (project: Project) => {
         setEditProject(project);
@@ -115,7 +104,7 @@ export default function ProjectsPage() {
             if (!res.ok) throw new Error();
             toast.success("Project updated");
             setEditProject(null);
-            fetchProjects();
+            mutate();
         } catch {
             toast.error("Failed to update project");
         } finally {
@@ -131,7 +120,7 @@ export default function ProjectsPage() {
             if (!res.ok) throw new Error();
             toast.success("Project deleted");
             setDeleteProject(null);
-            fetchProjects();
+            mutate();
         } catch {
             toast.error("Failed to delete project");
         } finally {
@@ -139,7 +128,7 @@ export default function ProjectsPage() {
         }
     };
 
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -174,7 +163,7 @@ export default function ProjectsPage() {
                 </Card>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {projects.map((project) => (
+                    {projects.map((project: Project) => (
                         <Card key={project.id} className="bg-card/50 border-border/50 hover:border-primary/30 hover:bg-card/80 group h-full relative">
                             {/* Dropdown menu */}
                             <div className="absolute top-3 right-3 z-10">
@@ -271,7 +260,7 @@ export default function ProjectsPage() {
                                     <SelectTrigger><SelectValue /></SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="none">No Category</SelectItem>
-                                        {categories.map(c => (
+                                        {(categories ?? []).map((c: Category) => (
                                             <SelectItem key={c.id} value={c.id}>
                                                 <span className="flex items-center gap-2">
                                                     <span className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color }} />

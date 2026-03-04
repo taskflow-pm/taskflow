@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -132,10 +134,10 @@ const COLUMN_STATUS_MAP: Record<string, string> = {
 };
 
 const TASK_STATUSES = [
-    { value: "todo", label: "📋 To Do" },
-    { value: "in_progress", label: "🔄 In Progress" },
-    { value: "review", label: "👀 Review" },
-    { value: "done", label: "✅ Done" },
+    { value: "todo", label: "To Do" },
+    { value: "in_progress", label: "In Progress" },
+    { value: "review", label: "Review" },
+    { value: "done", label: "Done" },
 ];
 
 const priorityColors: Record<string, string> = {
@@ -155,8 +157,17 @@ export default function ProjectPage() {
     const params = useParams();
     const router = useRouter();
     const { data: session } = useSession();
-    const [project, setProject] = useState<ProjectType | null>(null);
-    const [loading, setLoading] = useState(true);
+
+    // SWR for project data
+    const { data: project, isLoading, mutate } = useSWR<ProjectType>(
+        params.slug ? `/api/projects/${params.slug}` : null,
+        fetcher,
+        {
+            revalidateOnFocus: false,
+            onError: () => router.push("/dashboard"),
+        }
+    );
+
     const [taskDialogOpen, setTaskDialogOpen] = useState(false);
     const [memberDialogOpen, setMemberDialogOpen] = useState(false);
     const [editingTask, setEditingTask] = useState<TaskType | null>(null);
@@ -183,21 +194,6 @@ export default function ProjectPage() {
     const [addingMember, setAddingMember] = useState(false);
     const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
 
-    const fetchProject = useCallback(async () => {
-        try {
-            const res = await fetch(`/api/projects/${params.slug}`);
-            if (!res.ok) { router.push("/dashboard"); return; }
-            const data = await res.json();
-            setProject(data);
-        } catch {
-            router.push("/dashboard");
-        } finally {
-            setLoading(false);
-        }
-    }, [params.slug, router]);
-
-    useEffect(() => { fetchProject(); }, [fetchProject]);
-
     useEffect(() => {
         if (!project) return;
         fetch("/api/bookmarks").then(r => r.json()).then(data => {
@@ -205,10 +201,11 @@ export default function ProjectPage() {
                 setStarred(data.some((b: { project: { id: string } }) => b.project.id === project.id));
             }
         });
-    }, [project]);
+    }, [project?.id]);
 
     const toggleFavorite = async () => {
         if (!project) return;
+        setStarred(prev => !prev); // Optimistic
         const res = await fetch("/api/bookmarks", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -256,21 +253,44 @@ export default function ProjectPage() {
 
         try {
             if (editingTask) {
+                // Optimistic update for edit
+                const updatedFields = {
+                    title: taskTitle,
+                    description: taskDesc,
+                    priority: taskPriority,
+                    status: taskStatus,
+                    dueDate: taskDueDate || null,
+                    assignedTo: taskAssignee === "unassigned" ? null : taskAssignee || null,
+                };
+
+                mutate(
+                    (current: ProjectType | undefined) => {
+                        if (!current) return current;
+                        return {
+                            ...current,
+                            columns: current.columns.map(col => ({
+                                ...col,
+                                tasks: col.tasks.map(t =>
+                                    t.id === editingTask.id ? { ...t, ...updatedFields } : t
+                                ),
+                            })),
+                        };
+                    },
+                    { revalidate: false }
+                );
+
                 const res = await fetch("/api/tasks", {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         id: editingTask.id,
-                        title: taskTitle,
-                        description: taskDesc,
-                        priority: taskPriority,
-                        status: taskStatus,
-                        dueDate: taskDueDate || null,
-                        assignedTo: taskAssignee === "unassigned" ? null : taskAssignee || null,
+                        ...updatedFields,
                     }),
                 });
                 if (!res.ok) throw new Error();
                 toast.success("Task updated");
+                setTaskDialogOpen(false);
+                mutate(); // Revalidate in background
             } else {
                 const res = await fetch("/api/tasks", {
                     method: "POST",
@@ -288,62 +308,87 @@ export default function ProjectPage() {
                 if (!res.ok) throw new Error();
                 const newTask = await res.json();
 
-                // Add checklist items if any
-                for (const item of checklistItems) {
-                    if (!item.id.startsWith("temp-")) continue;
-                    await fetch("/api/checklist", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ taskId: newTask.id, text: item.text }),
-                    });
+                // Add checklist items in parallel
+                const newItems = checklistItems.filter(item => item.id.startsWith("temp-"));
+                if (newItems.length > 0) {
+                    await Promise.all(
+                        newItems.map(item =>
+                            fetch("/api/checklist", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ taskId: newTask.id, text: item.text }),
+                            })
+                        )
+                    );
                 }
-                toast.success("Task created");
 
-                // Refresh project then auto-open the new task in edit mode
-                // so the user can access Labels, Attachments, Comments, etc.
+                toast.success("Task created");
                 setTaskDialogOpen(false);
-                const projRes = await fetch(`/api/projects/${params.slug}`);
-                if (projRes.ok) {
-                    const projData = await projRes.json();
-                    setProject(projData);
-                    const createdTask = projData.columns
-                        .flatMap((c: ColumnType) => c.tasks)
-                        .find((t: TaskType) => t.id === newTask.id);
-                    if (createdTask) {
-                        openEditTask(createdTask);
-                    }
-                }
+                mutate();
                 return;
             }
-            setTaskDialogOpen(false);
-            fetchProject();
         } catch {
             toast.error("Failed to save task");
+            mutate(); // Rollback
         } finally {
             setSaving(false);
         }
     };
 
     const handleDeleteTask = async (taskId: string) => {
+        // Optimistic: remove from UI
+        mutate(
+            (current: ProjectType | undefined) => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    columns: current.columns.map(col => ({
+                        ...col,
+                        tasks: col.tasks.filter(t => t.id !== taskId),
+                    })),
+                };
+            },
+            { revalidate: false }
+        );
+
         try {
             await fetch(`/api/tasks?id=${taskId}`, { method: "DELETE" });
             toast.success("Task deleted");
-            fetchProject();
+            mutate(); // Revalidate
         } catch {
             toast.error("Failed to delete task");
+            mutate(); // Rollback
         }
     };
 
     const handleToggleDone = async (task: TaskType) => {
+        // Optimistic
+        mutate(
+            (current: ProjectType | undefined) => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    columns: current.columns.map(col => ({
+                        ...col,
+                        tasks: col.tasks.map(t =>
+                            t.id === task.id ? { ...t, isDone: !task.isDone } : t
+                        ),
+                    })),
+                };
+            },
+            { revalidate: false }
+        );
+
         try {
             await fetch("/api/tasks", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ id: task.id, isDone: !task.isDone }),
             });
-            fetchProject();
+            mutate(); // Revalidate
         } catch {
             toast.error("Failed to update task");
+            mutate(); // Rollback
         }
     };
 
@@ -351,7 +396,6 @@ export default function ProjectPage() {
     const addChecklistItem = async () => {
         if (!newChecklistText.trim()) return;
         if (editingTask) {
-            // Save directly to DB
             const res = await fetch("/api/checklist", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -362,7 +406,6 @@ export default function ProjectPage() {
                 setChecklistItems([...checklistItems, item]);
             }
         } else {
-            // Temp items for new task
             setChecklistItems([...checklistItems, {
                 id: `temp-${Date.now()}`,
                 text: newChecklistText.trim(),
@@ -408,7 +451,6 @@ export default function ProjectPage() {
         } catch { /* ignore */ }
     }, [params.slug]);
 
-    // Fetch invites when dialog opens
     useEffect(() => {
         if (memberDialogOpen) fetchInvites();
     }, [memberDialogOpen, fetchInvites]);
@@ -435,7 +477,6 @@ export default function ProjectPage() {
             const data = await res.json();
             if (!res.ok) { toast.error(data.error); return; }
 
-            // Handle "user not found, invite sent" response
             if (data.invited) {
                 toast.success(data.message || "Invitation email sent!", {
                     description: `An invite was sent to ${data.email || memberEmail}`,
@@ -444,7 +485,7 @@ export default function ProjectPage() {
                 fetchInvites();
             } else {
                 toast.success("Member added!");
-                fetchProject();
+                mutate();
             }
             setMemberEmail("");
         } catch {
@@ -455,12 +496,25 @@ export default function ProjectPage() {
     };
 
     const handleRemoveMember = async (userId: string) => {
+        // Optimistic
+        mutate(
+            (current: ProjectType | undefined) => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    members: current.members.filter(m => m.user.id !== userId),
+                };
+            },
+            { revalidate: false }
+        );
+
         try {
             await fetch(`/api/projects/${params.slug}/members?userId=${userId}`, { method: "DELETE" });
             toast.success("Member removed");
-            fetchProject();
+            mutate();
         } catch {
             toast.error("Failed to remove member");
+            mutate();
         }
     };
 
@@ -469,62 +523,93 @@ export default function ProjectPage() {
         if (!result.destination || !project) return;
 
         const { source, destination } = result;
-        const newColumns = [...project.columns];
 
-        const srcCol = newColumns.find(c => c.id === source.droppableId);
-        const dstCol = newColumns.find(c => c.id === destination.droppableId);
-        if (!srcCol || !dstCol) return;
+        // Optimistic update
+        mutate(
+            (current: ProjectType | undefined) => {
+                if (!current) return current;
+                const newColumns = current.columns.map(c => ({ ...c, tasks: [...c.tasks] }));
 
-        const [movedTask] = srcCol.tasks.splice(source.index, 1);
-        movedTask.columnId = destination.droppableId;
+                const srcCol = newColumns.find(c => c.id === source.droppableId);
+                const dstCol = newColumns.find(c => c.id === destination.droppableId);
+                if (!srcCol || !dstCol) return current;
 
-        // Auto-update status based on destination column
-        const newStatus = COLUMN_STATUS_MAP[dstCol.name];
-        if (newStatus) movedTask.status = newStatus;
+                const [movedTask] = srcCol.tasks.splice(source.index, 1);
+                movedTask.columnId = destination.droppableId;
 
-        dstCol.tasks.splice(destination.index, 0, movedTask);
+                const newStatus = COLUMN_STATUS_MAP[dstCol.name];
+                if (newStatus) movedTask.status = newStatus;
 
-        dstCol.tasks.forEach((t, i) => { t.position = i; });
-        if (srcCol.id !== dstCol.id) {
-            srcCol.tasks.forEach((t, i) => { t.position = i; });
-        }
+                dstCol.tasks.splice(destination.index, 0, movedTask);
+                dstCol.tasks.forEach((t, i) => { t.position = i; });
+                if (srcCol.id !== dstCol.id) {
+                    srcCol.tasks.forEach((t, i) => { t.position = i; });
+                }
 
-        setProject({ ...project, columns: newColumns });
+                return { ...current, columns: newColumns };
+            },
+            { revalidate: false }
+        );
+
+        const dstCol = project.columns.find(c => c.id === destination.droppableId);
+        const srcCol = project.columns.find(c => c.id === source.droppableId);
+        const movedTask = srcCol?.tasks[source.index];
+        const newStatus = dstCol ? COLUMN_STATUS_MAP[dstCol.name] : undefined;
 
         try {
             await fetch("/api/tasks", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    id: movedTask.id,
+                    id: movedTask?.id,
                     columnId: destination.droppableId,
                     position: destination.index,
                     ...(newStatus && { status: newStatus }),
                 }),
             });
         } catch {
-            fetchProject();
+            mutate(); // Rollback on error
         }
     };
 
     // ---- Pin toggle ----
     const togglePin = async (task: TaskType) => {
+        // Optimistic
+        const newPinned = !task.isPinned;
+        if (editingTask?.id === task.id) {
+            setEditingTask({ ...editingTask, isPinned: newPinned });
+        }
+        mutate(
+            (current: ProjectType | undefined) => {
+                if (!current) return current;
+                return {
+                    ...current,
+                    columns: current.columns.map(col => ({
+                        ...col,
+                        tasks: col.tasks.map(t =>
+                            t.id === task.id ? { ...t, isPinned: newPinned } : t
+                        ),
+                    })),
+                };
+            },
+            { revalidate: false }
+        );
+
         try {
             await fetch("/api/tasks", {
                 method: "PUT",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id: task.id, isPinned: !task.isPinned }),
+                body: JSON.stringify({ id: task.id, isPinned: newPinned }),
             });
-            // Update editingTask locally so the button reflects the change immediately
-            if (editingTask?.id === task.id) {
-                setEditingTask({ ...editingTask, isPinned: !task.isPinned });
-            }
-            fetchProject();
             toast.success(task.isPinned ? "Unpinned" : "Pinned to top");
-        } catch { toast.error("Failed to toggle pin"); }
+            mutate();
+        } catch {
+            toast.error("Failed to toggle pin");
+            mutate();
+        }
     };
 
-    // Pre-sort tasks by pinned status (memoized to avoid re-sorting on every render)
+    // Pre-sort tasks by pinned status
     const sortedColumns = useMemo(() =>
         (project?.columns ?? []).map(col => ({
             ...col,
@@ -538,7 +623,7 @@ export default function ProjectPage() {
     [sortedColumns]);
 
     // ---- Loading ----
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -553,16 +638,16 @@ export default function ProjectPage() {
     return (
         <div className="space-y-4">
             {/* Header */}
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                    <Button variant="ghost" size="icon" asChild>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                    <Button variant="ghost" size="icon" asChild className="flex-shrink-0">
                         <Link href="/dashboard"><ArrowLeft className="h-4 w-4" /></Link>
                     </Button>
-                    <div>
-                        <div className="flex items-center gap-2">
-                            <h1 className="text-xl font-bold">{project.name}</h1>
+                    <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                            <h1 className="text-xl font-bold truncate">{project.name}</h1>
                             {project.category && (
-                                <Badge variant="outline" className="text-xs" style={{
+                                <Badge variant="outline" className="text-xs flex-shrink-0" style={{
                                     borderColor: project.category.color + "40",
                                     color: project.category.color
                                 }}>
@@ -586,7 +671,7 @@ export default function ProjectPage() {
                         )}
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-shrink-0">
                     {/* Board View Toggle */}
                     <div className="flex items-center border border-border/50 rounded-lg overflow-hidden">
                         <Button variant={boardView === "kanban" ? "default" : "ghost"} size="sm" className="rounded-none h-8 px-2.5" onClick={() => setBoardView("kanban")} title="Kanban">
@@ -603,10 +688,10 @@ export default function ProjectPage() {
                         <Star className={`h-4 w-4 ${starred ? "fill-yellow-400 text-yellow-400" : ""}`} />
                     </Button>
                     <Button size="sm" onClick={() => openNewTask(project.columns[0]?.id || "")}>
-                        <Plus className="h-4 w-4 mr-1" /> Add Task
+                        <Plus className="h-4 w-4 mr-1" /> <span className="hidden sm:inline">Add Task</span>
                     </Button>
                     <Button variant="outline" size="sm" onClick={() => setMemberDialogOpen(true)}>
-                        <Users className="h-4 w-4 mr-1" /> Team ({project.members.length})
+                        <Users className="h-4 w-4 sm:mr-1" /> <span className="hidden sm:inline">Team ({project.members.length})</span>
                     </Button>
                 </div>
             </div>
@@ -614,9 +699,9 @@ export default function ProjectPage() {
             {/* Kanban Board */}
             {boardView === "kanban" && (
                 <DragDropContext onDragEnd={onDragEnd}>
-                    <div className="flex gap-4 overflow-x-auto pb-4" style={{ minHeight: "calc(100vh - 200px)" }}>
+                    <div className="flex gap-4 overflow-x-auto pb-4 snap-x snap-mandatory md:snap-none" style={{ minHeight: "calc(100vh - 200px)" }}>
                         {sortedColumns.map((column) => (
-                            <div key={column.id} className="flex-shrink-0 w-[320px]">
+                            <div key={column.id} className="flex-shrink-0 w-[280px] sm:w-[320px] snap-start">
                                 <div className="bg-card/30 rounded-xl border border-border/50 h-full flex flex-col">
                                     <div className="p-3 flex items-center justify-between border-b border-border/30">
                                         <div className="flex items-center gap-2">
@@ -743,10 +828,10 @@ export default function ProjectPage() {
                                         </div>
                                         <div className="flex items-center gap-2 flex-shrink-0">
                                             {task.labels?.slice(0, 2).map(l => (
-                                                <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0" style={{ borderColor: `${l.label.color}30`, color: l.label.color }}>{l.label.name}</Badge>
+                                                <Badge key={l.label.id} variant="outline" className="text-[9px] px-1 py-0 hidden sm:inline-flex" style={{ borderColor: `${l.label.color}30`, color: l.label.color }}>{l.label.name}</Badge>
                                             ))}
                                             <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${priorityColors[task.priority]}`}>{task.priority}</Badge>
-                                            {task.dueDate && <span className="text-[10px] text-muted-foreground">{new Date(task.dueDate).toLocaleDateString()}</span>}
+                                            {task.dueDate && <span className="text-[10px] text-muted-foreground hidden sm:inline">{new Date(task.dueDate).toLocaleDateString()}</span>}
                                             {task.assignee && (
                                                 <Avatar className="h-5 w-5"><AvatarFallback className="text-[8px] bg-primary/20 text-primary">{task.assignee.name.split(" ").map(n => n[0]).join("")}</AvatarFallback></Avatar>
                                             )}
@@ -761,17 +846,17 @@ export default function ProjectPage() {
 
             {/* Table View */}
             {boardView === "table" && (
-                <div className="rounded-xl border border-border/50 overflow-hidden" style={{ minHeight: "calc(100vh - 200px)" }}>
+                <div className="rounded-xl border border-border/50 overflow-x-auto" style={{ minHeight: "calc(100vh - 200px)" }}>
                     <table className="w-full text-sm">
                         <thead className="bg-muted/40 border-b border-border/30">
                             <tr>
                                 <th className="text-left p-3 font-medium text-muted-foreground w-8"></th>
                                 <th className="text-left p-3 font-medium text-muted-foreground">Task</th>
-                                <th className="text-left p-3 font-medium text-muted-foreground">Column</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground hidden sm:table-cell">Column</th>
                                 <th className="text-left p-3 font-medium text-muted-foreground">Status</th>
                                 <th className="text-left p-3 font-medium text-muted-foreground">Priority</th>
-                                <th className="text-left p-3 font-medium text-muted-foreground">Assignee</th>
-                                <th className="text-left p-3 font-medium text-muted-foreground">Due Date</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground hidden sm:table-cell">Assignee</th>
+                                <th className="text-left p-3 font-medium text-muted-foreground hidden sm:table-cell">Due Date</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border/30">
@@ -785,11 +870,11 @@ export default function ProjectPage() {
                                     <td className="p-3">
                                         <span className={`font-medium ${task.isDone ? "line-through text-muted-foreground" : ""}`}>{task.title}</span>
                                     </td>
-                                    <td className="p-3 text-muted-foreground">{task.columnName}</td>
+                                    <td className="p-3 text-muted-foreground hidden sm:table-cell">{task.columnName}</td>
                                     <td className="p-3"><Badge variant="outline" className={`text-[10px] ${statusColors[task.status]}`}>{task.status.replace("_", " ")}</Badge></td>
                                     <td className="p-3"><Badge variant="outline" className={`text-[10px] ${priorityColors[task.priority]}`}>{task.priority}</Badge></td>
-                                    <td className="p-3 text-muted-foreground">{task.assignee?.name || "—"}</td>
-                                    <td className="p-3 text-muted-foreground">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : "—"}</td>
+                                    <td className="p-3 text-muted-foreground hidden sm:table-cell">{task.assignee?.name || "—"}</td>
+                                    <td className="p-3 text-muted-foreground hidden sm:table-cell">{task.dueDate ? new Date(task.dueDate).toLocaleDateString() : "—"}</td>
                                 </tr>
                             ))}
                         </tbody>
@@ -819,7 +904,7 @@ export default function ProjectPage() {
                         </div>
 
                         {/* Status & Priority */}
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label>Status</Label>
                                 <Select value={taskStatus} onValueChange={setTaskStatus}>
@@ -840,16 +925,16 @@ export default function ProjectPage() {
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        <SelectItem value="low">🟢 Low</SelectItem>
-                                        <SelectItem value="medium">🟡 Medium</SelectItem>
-                                        <SelectItem value="high">🔴 High</SelectItem>
+                                        <SelectItem value="low">Low</SelectItem>
+                                        <SelectItem value="medium">Medium</SelectItem>
+                                        <SelectItem value="high">High</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>
                         </div>
 
                         {/* Due Date & Assignee */}
-                        <div className="grid grid-cols-2 gap-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label>Due Date</Label>
                                 <Input
@@ -898,7 +983,6 @@ export default function ProjectPage() {
                                 )}
                             </Label>
 
-                            {/* Checklist progress bar */}
                             {checklistItems.length > 0 && (
                                 <div className="w-full bg-muted rounded-full h-1.5">
                                     <div
@@ -910,7 +994,6 @@ export default function ProjectPage() {
                                 </div>
                             )}
 
-                            {/* Checklist items */}
                             <div className="space-y-1">
                                 {checklistItems.map((item) => (
                                     <div key={item.id} className="flex items-center gap-2 group py-1">
@@ -939,7 +1022,6 @@ export default function ProjectPage() {
                                 ))}
                             </div>
 
-                            {/* Add checklist item */}
                             <div className="flex gap-2">
                                 <Input
                                     placeholder="Add checklist item..."
@@ -959,7 +1041,6 @@ export default function ProjectPage() {
                             <>
                                 <Separator className="my-4" />
                                 <div className="space-y-6">
-                                    {/* Pin toggle */}
                                     <div className="flex items-center gap-2">
                                         <Button
                                             variant={editingTask.isPinned ? "default" : "outline"}
@@ -979,7 +1060,7 @@ export default function ProjectPage() {
                             </>
                         )}
 
-                        {/* Comments - only for existing tasks */}
+                        {/* Comments */}
                         {editingTask && (
                             <>
                                 <Separator />
@@ -995,7 +1076,7 @@ export default function ProjectPage() {
                         {editingTask && (
                             <div className="flex gap-2 mr-auto">
                                 <Button variant="outline" size="sm" onClick={() => { handleToggleDone(editingTask); setTaskDialogOpen(false); }}>
-                                    {editingTask.isDone ? "Reopen" : "✓ Done"}
+                                    {editingTask.isDone ? "Reopen" : "Done"}
                                 </Button>
                                 <Button variant="destructive" size="sm" onClick={() => { handleDeleteTask(editingTask.id); setTaskDialogOpen(false); }}>
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -1033,7 +1114,6 @@ export default function ProjectPage() {
                         </div>
                     )}
                     <div className="space-y-2 max-h-[300px] overflow-y-auto">
-                        {/* Active members */}
                         {project?.members.map((member) => (
                             <div key={member.id} className="flex items-center justify-between py-2 px-3 rounded-lg bg-background/30">
                                 <div className="flex items-center gap-3">
@@ -1058,7 +1138,6 @@ export default function ProjectPage() {
                             </div>
                         ))}
 
-                        {/* Pending invites */}
                         {pendingInvites.length > 0 && (
                             <>
                                 <div className="flex items-center gap-2 pt-2">
@@ -1096,6 +1175,6 @@ export default function ProjectPage() {
                     </div>
                 </DialogContent>
             </Dialog>
-        </div >
+        </div>
     );
 }

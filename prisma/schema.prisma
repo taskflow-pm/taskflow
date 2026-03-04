@@ -123,8 +123,8 @@ model Task {
   updatedAt   DateTime  @updatedAt
 
   column         Column          @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  assignee       User?           @relation("TaskAssignee", fields: [assignedTo], references: [id])
-  creator        User?           @relation("TaskCreator", fields: [createdBy], references: [id])
+  assignee       User?           @relation("TaskAssignee", fields: [assignedTo], references: [id], onDelete: SetNull)
+  creator        User?           @relation("TaskCreator", fields: [createdBy], references: [id], onDelete: SetNull)
   comments       TaskComment[]
   checklistItems ChecklistItem[]
   labels         TaskLabel[]
@@ -212,11 +212,11 @@ model ActivityLog {
 model NotificationSettings {
   id              String   @id @default(cuid())
   userId          String   @unique
-  emailEnabled    Boolean  @default(false)
+  emailEnabled    Boolean  @default(true)
   emailAddress    String?
   webhookEnabled  Boolean  @default(false)
   webhookUrl      String?
-  pushEnabled     Boolean  @default(false)
+  pushEnabled     Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 

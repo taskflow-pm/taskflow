@@ -16,11 +16,28 @@ export async function GET() {
     const session = await auth();
     if (!session?.user?.id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    const categories = await prisma.category.findMany({
+    let categories = await prisma.category.findMany({
         where: { userId: session.user.id },
         orderBy: { createdAt: "asc" },
         include: { _count: { select: { projects: true } } },
     });
+
+    // Auto-initialize default categories for new users
+    if (categories.length === 0) {
+        await prisma.category.createMany({
+            data: DEFAULT_CATEGORIES.map((c) => ({
+                name: c.name,
+                color: c.color,
+                userId: session.user.id as string,
+                isDefault: true,
+            })),
+        });
+        categories = await prisma.category.findMany({
+            where: { userId: session.user.id },
+            orderBy: { createdAt: "asc" },
+            include: { _count: { select: { projects: true } } },
+        });
+    }
 
     return NextResponse.json(categories);
 }

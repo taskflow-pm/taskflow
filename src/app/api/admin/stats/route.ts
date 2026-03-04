@@ -34,6 +34,8 @@ export async function GET() {
 
         return NextResponse.json({
             totalUsers, newUsersWeek, bannedUsers, totalProjects, totalTasks, recentUsers,
+        }, {
+            headers: { "Cache-Control": "private, max-age=30, stale-while-revalidate=60" },
         });
     } catch (error) {
         console.error("Admin stats error:", error);

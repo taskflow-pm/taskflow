@@ -13,7 +13,9 @@ import {
     DropdownMenuSeparator, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useSidebar } from "./sidebar-context";
 
 const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -25,14 +27,14 @@ const navItems = [
     { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
-export function Sidebar() {
+function SidebarContent() {
     const pathname = usePathname();
     const { data: session } = useSession();
     const user = session?.user;
     const initials = user?.name?.split(" ").map(n => n[0]).join("").toUpperCase() || "U";
 
     return (
-        <aside className="fixed left-0 top-0 h-screen w-[240px] bg-sidebar border-r border-sidebar-border flex flex-col z-50">
+        <>
             {/* Logo */}
             <div className="p-4 flex items-center gap-2">
                 <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
@@ -126,7 +128,28 @@ export function Sidebar() {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
-        </aside>
+        </>
+    );
+}
+
+export function Sidebar() {
+    const { open, setOpen } = useSidebar();
+
+    return (
+        <>
+            {/* Desktop sidebar */}
+            <aside className="hidden md:flex fixed left-0 top-0 h-screen w-[240px] bg-sidebar border-r border-sidebar-border flex-col z-50">
+                <SidebarContent />
+            </aside>
+
+            {/* Mobile sidebar */}
+            <Sheet open={open} onOpenChange={setOpen}>
+                <SheetContent side="left" className="w-[240px] p-0 bg-sidebar border-sidebar-border flex flex-col" showCloseButton={false}>
+                    <SheetTitle className="sr-only">Navigation</SheetTitle>
+                    <SidebarContent />
+                </SheetContent>
+            </Sheet>
+        </>
     );
 }
 

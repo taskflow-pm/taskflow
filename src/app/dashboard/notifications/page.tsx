@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import useSWR from "swr";
+import { fetcher } from "@/lib/fetcher";
 import { Card, CardContent, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -27,18 +28,8 @@ const typeIcons: Record<string, typeof Bell> = {
 };
 
 export default function NotificationsPage() {
-    const [notifications, setNotifications] = useState<NotificationType[]>([]);
-    const [loading, setLoading] = useState(true);
-
-    const fetchNotifications = () => {
-        fetch("/api/notifications")
-            .then((r) => r.json())
-            .then((data) => setNotifications(Array.isArray(data) ? data : []))
-            .catch(() => { })
-            .finally(() => setLoading(false));
-    };
-
-    useEffect(() => { fetchNotifications(); }, []);
+    const { data, isLoading, mutate } = useSWR("/api/notifications", fetcher, { revalidateOnFocus: false });
+    const notifications: NotificationType[] = Array.isArray(data) ? data : [];
 
     const markAsRead = async (id: string) => {
         await fetch("/api/notifications", {
@@ -46,7 +37,7 @@ export default function NotificationsPage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id }),
         });
-        fetchNotifications();
+        mutate();
     };
 
     const markAllRead = async () => {
@@ -56,12 +47,12 @@ export default function NotificationsPage() {
             body: JSON.stringify({ markAllRead: true }),
         });
         toast.success("All marked as read");
-        fetchNotifications();
+        mutate();
     };
 
     const unreadCount = notifications.filter((n) => !n.read).length;
 
-    if (loading) {
+    if (isLoading) {
         return (
             <div className="flex items-center justify-center h-[60vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
